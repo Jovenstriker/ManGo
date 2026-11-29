@@ -1,18 +1,24 @@
-"""A battle simulator in your browser: you against the planner, in real time.
+"""A battle simulator in your browser: you against the planner, turn by turn or in real time.
 
     cd POMDP
     python3 -m experiments.arena              # opens http://127.0.0.1:8228
     python3 -m experiments.arena --phone      # also serves it on your Wi-Fi, to play on your phone
     python3 -m experiments.arena --record     # your record against each opponent, from your games here
 
-The battle runs here, in the same engine the planner plans with, at the game's pace: a turn every
-half second, a pause after each charged move, a shield prompt with a time limit, and a pick after a
-faint. The page only ever gets what your screen would show (their bench stays hidden until it comes
-in), plus, if you leave it on, their energy counted from their moves the way ManGo counts it and
-the damage numbers.
+The battle runs here, in the same engine the planner plans with. The page only ever gets what your
+screen would show (their bench stays hidden until it comes in), plus, if you leave it on, their
+energy counted from their moves the way ManGo counts it and the damage numbers.
 
-Tap (or Space) for a fast move, or leave auto attack on; charged moves fire when your fast move
-finishes, as in the game. Switching right after a charged move is a free (0-turn) switch.
+Turn by turn (the default), the game waits for your action on every turn you're free: a fast move,
+a charged move you can afford, a switch, or waiting a turn. A fast move takes its full length: pick
+a 5-turn move and the next 4 turns play out without you, as in the game, unless a charged move
+interrupts it. Shield prompts and picks after a faint wait for you.
+
+In real time, a turn goes by every half second, with a pause after each charged move, a shield
+prompt with a time limit, and a pick after a faint. Tap (or Space) for a fast move, or leave auto
+attack on; charged moves fire when your fast move finishes.
+
+Either way, switching right after a charged move is a free (0-turn) switch.
 
 Opponents are players from mango_pomdp.match. "blind" picks the rollout planner or POMCP at random
 and tells you which only at the end. Finished games go to data/local/arena/games.jsonl (git-ignored).
@@ -69,16 +75,25 @@ def move_info(m) -> dict:
 
 
 class Game:
-    """One battle in its own thread. It is also the controller for side 0 (you): `act` takes what you
-    pressed since the last turn, and `shield`/`replace` wait for your answer, up to a time limit.
-    The page polls `state()` and sends presses to `press()`."""
+    """One battle in its own thread. It is also the controller for side 0 (you). Turn by turn
+    (mode "turns"), `act` waits for your action; in real time ("realtime") it takes what you pressed
+    since the last turn. `shield`/`replace` wait for your answer, up to a time limit in real time.
+    The engine only asks for an action when your fast move has finished, so a long fast move locks
+    you out until then. The page polls `state()` and sends presses to `press()`."""
 
     side = 0
 
     def __init__(self, gd, prior, mine: int, theirs: int, lead: int = 1, opponent: str = "planner-list",
-                 rollouts: int = 12, speed: float = 1.0, shield_secs: float | None = 4.0,
-                 replace_secs: float | None = 10.0, coach: bool = False, info: bool = True,
-                 seed: int | None = None, log: Path | None = LOG, pace: bool = True):
+                 rollouts: int = 12, mode: str = "turns", step_secs: float | None = 0.4, speed: float = 1.0,
+                 shield_secs: float | None = 4.0, replace_secs: float | None = 10.0, coach: bool = False,
+                 info: bool = True, seed: int | None = None, log: Path | None = LOG, pace: bool = True):
+        """Turn by turn, `step_secs` is how long each turn you're locked out of is shown (None: until
+        you press Next); real time, `speed` scales the half-second turn."""
+        if mode not in ("turns", "realtime"):
+            raise ValueError(f"mode is turns or realtime, not {mode!r}")
+        self.mode, self.step_secs = mode, step_secs
+        if mode == "turns":
+            shield_secs = replace_secs = None   # nothing is timed turn by turn
         self.gd, self.mine, self.theirs, self.lead = gd, mine, theirs, lead
         rng = random.Random(seed)
         self.blind = opponent == "blind"
@@ -98,7 +113,12 @@ class Game:
         # Your presses since the last turn.
         self.intent: tuple[str, int] | None = None
         self.taps = 0
-        self.auto = True
+        self.auto = mode == "realtime"
+        self.choosing = False        # turn by turn: waiting for your action
+        self.waiting_next = False    # turn by turn, stepping: a locked turn waits for Next
+        self.next_pressed = False
+        self.asks = 0                # turn by turn: how many times you've been asked, so the page
+                                     # doesn't send one press to two decisions
         # What the page shows.
         self.phase = "countdown"
         self.paused = self.stopped = False
@@ -107,6 +127,7 @@ class Game:
         self.snap: dict = {}
         self.feed: list[dict] = []   # what happened, but fast moves
         self.fx: list[dict] = []     # fast move hits, for the page to flash
+        self.marks: list[dict] = []  # the battle so far, for the page's timeline strip
         self.events = 0
         self.hint: str | None = None
         self.result: dict | None = None
@@ -147,7 +168,8 @@ class Game:
         for o in observers:
             o.observe(b.log)
         self._publish()
-        self._sleep(COUNTDOWN)
+        if self.mode == "realtime":
+            self._sleep(COUNTDOWN)
         with self.cv:
             self.phase = "play"
         mark, pause = time.monotonic(), 0.0
@@ -155,13 +177,17 @@ class Game:
             for o in observers:
                 if hasattr(o, "before_turn"):
                     o.before_turn(View(b, o.side))
+            free = b.sides[0].busy_until <= b.turn
             hint = None
-            if self.coach and b.sides[0].busy_until <= b.turn:
+            if self.coach and free:
                 hint = self._describe(b.view(0), self.coach.act(b.view(0)))
             with self.cv:
                 self.hint = hint
             self._publish()
-            self._sleep(pause - (time.monotonic() - mark))
+            if self.mode == "realtime":
+                self._sleep(pause - (time.monotonic() - mark))
+            elif not free:
+                self._locked_turn()   # free turns wait in act() for your choice
             start = len(b.log)
             b.step(players)
             new = b.log[start:]
@@ -196,7 +222,8 @@ class Game:
             self.log_path.parent.mkdir(parents=True, exist_ok=True)
             row = {"time": time.strftime("%Y-%m-%d %H:%M:%S"), "you": label(gd, self.mine), "lead": self.lead,
                    "them": label(gd, self.theirs), "opponent": self.opponent, "blind": self.blind,
-                   "rollouts": self.rollouts, "speed": self.speed, "shield_secs": self.shield_secs,
+                   "rollouts": self.rollouts, "mode": self.mode, "speed": self.speed,
+                   "shield_secs": self.shield_secs,
                    "coach": self.coach is not None, "winner": winner, "left": result["left"],
                    "turns": b.turn, "timeout": result["timeout"], "seed": self.seed}
             with self.log_path.open("a") as f:
@@ -223,6 +250,21 @@ class Game:
                 if left <= 0:
                     return
                 self.cv.wait(min(left, 0.05))
+
+    def _locked_turn(self) -> None:
+        """Turn by turn: a turn your fast move is still going, shown for step_secs or until Next."""
+        if self.step_secs is not None or not self.pace:
+            self._sleep(self.step_secs or 0.0)
+            return
+        with self.cv:
+            self.waiting_next, self.next_pressed = True, False
+            self.seq += 1
+            while not self.next_pressed and not self.stopped:
+                self.cv.wait(0.1)
+            self.waiting_next = False
+            self.seq += 1
+            if self.stopped:
+                raise Quit
 
     def _ask(self, prompt: dict, secs: float | None, default):
         """Shows a prompt and waits for the answer, up to `secs` of unpaused time (None: no limit)."""
@@ -251,22 +293,28 @@ class Game:
         assert side == 0
 
     def observe(self, events) -> None:
-        lines = []
+        lines, marks = [], []
         for e in events:
             if e.side == 1:
                 self.counter.observe(e)
             line = self._line(e)
             if line:
                 lines.append(line)
-        if lines:
-            with self.cv:
-                for line in lines:
-                    line["id"] = self.events
-                    self.events += 1
-                    (self.fx if line["kind"] == "fast" else self.feed).append(line)
-                del self.fx[:-8]
+            mark = self._mark(e)
+            if mark:
+                marks.append(mark)
+        with self.cv:
+            for line in lines:
+                line["id"] = self.events
+                self.events += 1
+                (self.fx if line["kind"] == "fast" else self.feed).append(line)
+            del self.fx[:-8]
+            self.marks.extend(marks)
+            del self.marks[:-120]
 
     def act(self, view: View):
+        if self.mode == "turns":
+            return self._choose(view)
         with self.cv:
             if self.stopped:
                 raise Quit
@@ -280,6 +328,28 @@ class Game:
             if choice is None:
                 choice = FAST if self.auto else WAIT
             return choice
+
+    def _choose(self, view: View):
+        """Turn by turn: waits for a legal action. Presses made while you weren't being asked are
+        ignored (see press), so nothing you pressed during a fast move carries over."""
+        legal = view.legal_actions()
+        with self.cv:
+            self.intent, self.choosing = None, True
+            self.asks += 1
+            self.seq += 1
+        self._publish()
+        with self.cv:
+            try:
+                while True:
+                    if self.stopped:
+                        raise Quit
+                    choice, self.intent = self.intent, None
+                    if choice in legal:
+                        return choice
+                    self.cv.wait(0.1)
+            finally:
+                self.choosing = False
+                self.seq += 1
 
     def shield(self, view: View, move) -> bool:
         mon = view.mon
@@ -313,14 +383,22 @@ class Game:
     def press(self, msg: dict) -> None:
         do = msg.get("do")
         with self.cv:
-            if do == "fast":
+            # Turn by turn, an action counts only while you're being asked for one.
+            accept = self.mode == "realtime" or self.choosing
+            if do == "fast" and self.mode == "realtime":
                 self.taps = min(self.taps + 1, 2)
+            elif do == "fast" and accept:
+                self.intent = FAST
+            elif do == "wait" and accept:
+                self.intent = WAIT
             elif do == "auto":
                 self.auto = bool(msg.get("on", not self.auto))
-            elif do == "charged":
+            elif do == "charged" and accept:
                 self.intent = ("charged", int(msg["i"]))
-            elif do == "switch":
+            elif do == "switch" and accept:
                 self.intent = ("switch", int(msg["i"]))
+            elif do == "next":
+                self.next_pressed = True
             elif do == "shield" and self.prompt and self.prompt["kind"] == "shield":
                 self.answer = bool(msg.get("on"))
             elif do == "replace" and self.prompt and self.prompt["kind"] == "replace":
@@ -344,6 +422,8 @@ class Game:
                 "phase": self.phase, "seq": self.seq, **self.snap,
                 "paused": self.paused, "auto": self.auto, "taps": self.taps, "queued": queued,
                 "speed": self.speed, "info": self.info, "coach": self.coach is not None,
+                "mode": self.mode, "step_secs": self.step_secs, "choosing": self.choosing,
+                "waiting_next": self.waiting_next, "ask": self.asks, "marks": self.marks[-80:],
                 "prompt": None if self.prompt is None else dict(self.prompt),
                 "feed": self.feed[-40:], "fx": list(self.fx), "hint": self.hint, "result": self.result, "error": self.error,
                 "opponent": self.opponent if (self.result or not self.blind) else "hidden",
@@ -383,12 +463,14 @@ class Game:
         return {
             "turn": t, "left": max(0, TIME_LIMIT_TURNS - view.clock) * TURN_SECONDS, "max_energy": MAX_ENERGY,
             "me": {"active": me.active, "shields": me.shields, "switch": me.switch_timer * TURN_SECONDS,
-                   "busy": max(0, me.busy_until - t), "mons": mons},
+                   "busy": max(0, me.busy_until - t), "started": me.busy_until - me.mon.fast.turns,
+                   "due": me.fast_due - t if me.fast_due >= t else -1, "mons": mons},
             "foe": {"name": foe.name, "types": list(foe.types), "hp": view.foe_hp, "max": foe.hp,
                     "shields": view.foe_shields, "remaining": view.foe_remaining, "form": view.foe_form_of(foe.id),
                     "atk": foe_atk, "def": foe_def,
                     "energy": self.counter.energy.get(foe.id, 0) if self.info else None,
                     "switch": max(0, self.counter.switch_ready - t) * TURN_SECONDS if self.info else None,
+                    "due": view.foe_timer[1],   # their fast move in progress lands in this many turns (-1: none)
                     "seen": seen},
         }
 
@@ -417,6 +499,21 @@ class Game:
         return None
 
     @staticmethod
+    def _mark(e) -> dict | None:
+        """One thing on the timeline strip: a fast move from its start to the turn it registered,
+        a charged move (and the shield on the other side), a faint, a switch or a replacement."""
+        if e.kind == "fast":
+            return {"k": "fast", "s": e.side, "t0": max(0, e.info.get("started", e.turn)), "t1": e.turn}
+        if e.kind == "charged":
+            return {"k": "charged", "s": e.side, "t0": e.turn, "type": e.move.type, "move": e.move.name,
+                    "shielded": e.info["shielded"]}
+        if e.kind in ("faint", "gulp"):
+            return {"k": e.kind, "s": e.side, "t0": e.turn}
+        if e.kind == "enter" and e.turn > 0:
+            return {"k": "switch" if e.info.get("switch") else "in", "s": e.side, "t0": e.turn}
+        return None
+
+    @staticmethod
     def _describe(view: View, a) -> str:
         kind, arg = a
         if kind == "charged":
@@ -428,11 +525,11 @@ class Game:
 
 # Your record ----------------------------------------------------------------------------------
 
-def record(path: Path = LOG) -> list[dict]:
+def record(path: Path | None = LOG) -> list[dict]:
     """Per opponent (the real one, for blind games): games, wins, losses, ties, win rate (a tie
     counts half) and its standard error. Blind games are also counted on their own."""
     rows = []
-    if path.exists():
+    if path and path.exists():
         rows = [json.loads(line) for line in path.read_text().splitlines() if line.strip()]
     groups: dict[str, list[dict]] = {}
     for r in rows:
@@ -494,7 +591,10 @@ class Arena:
         if lead not in (1, 2, 3) or not 1 <= rollouts <= 256:
             raise ValueError("lead is 1 to 3, rollouts 1 to 256")
         shield = msg.get("shield_secs", 4.0)
+        step = msg.get("step_secs", 0.4)
         game = Game(gd, self.prior, mine, theirs, lead=lead, opponent=opponent, rollouts=rollouts,
+                    mode=msg.get("mode") or "turns",
+                    step_secs=None if step in (None, "step") else min(3.0, max(0.0, float(step))),
                     speed=min(2.0, max(0.1, float(msg.get("speed") or 1.0))),
                     shield_secs=None if shield in (None, 0, "none") else float(shield),
                     coach=bool(msg.get("coach")), info=bool(msg.get("info", True)), log=self.log)

@@ -93,7 +93,7 @@ table.record td.num, table.record th.num { text-align: right; font-variant-numer
 .tap { text-align: center; color: var(--muted); font-size: 12px; margin-top: 8px; }
 .hint { text-align: center; font-size: 13px; color: var(--warn); margin-top: 4px; min-height: 18px; }
 .banner {
-  position: absolute; left: 10px; right: 10px; top: 14px; text-align: center; padding: 12px; border-radius: 12px;
+  position: absolute; left: 10px; right: 10px; top: 68px; text-align: center; padding: 12px; border-radius: 12px;
   font-weight: 800; font-size: 17px; background: #0009; border: 2px solid var(--line); animation: pop .2s ease;
 }
 @keyframes pop { from { transform: scale(.9); opacity: 0; } to { transform: none; opacity: 1; } }
@@ -128,6 +128,31 @@ table.record td.num, table.record th.num { text-align: right; font-variant-numer
 .auto { border-radius: 12px; border: 1px solid var(--line); background: var(--panel); padding: 0 12px; font-weight: 700; font-size: 12px; }
 .auto.on { background: color-mix(in srgb, var(--you) 30%, var(--panel)); border-color: var(--you); }
 .keys { color: var(--muted); font-size: 11px; text-align: center; }
+.lockdim { opacity: .4; pointer-events: none; }
+.acts { display: grid; grid-template-columns: 2fr 1fr; gap: 10px; }
+.abtn { border: 2px solid var(--line); border-radius: 14px; background: var(--panel); padding: 9px 8px; font-weight: 800; text-align: center; }
+.abtn small { display: block; font-weight: 500; font-size: 11px; color: var(--muted); }
+.abtn.fast { border-color: color-mix(in srgb, var(--you) 60%, var(--line)); }
+.abtn:disabled { cursor: default; }
+.status { text-align: center; font-weight: 800; font-size: 15px; margin-top: 6px; min-height: 21px; }
+.status.go { color: var(--good); }
+.status.locked { color: var(--warn); }
+.next { margin: 6px auto 0; display: block; background: var(--accent); border: 0; border-radius: 10px; padding: 8px 18px; font-weight: 800; }
+
+/* The timeline strip: the last turns, one column each, you on top */
+.strip { display: grid; row-gap: 2px; margin-bottom: 6px; }
+.strip .lab { color: var(--muted); font-size: 10px; display: flex; align-items: center; }
+.strip .num { color: var(--muted); font-size: 9px; height: 11px; overflow: visible; white-space: nowrap; }
+.strip .num.now { color: var(--text); font-weight: 800; }
+.strip .cell { height: 17px; display: flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 800; }
+.strip .cell.now { box-shadow: inset 0 0 0 1px #ffffff66; border-radius: 3px; }
+.strip .f0 { background: color-mix(in srgb, var(--you) 50%, transparent); }
+.strip .f1 { background: color-mix(in srgb, var(--them) 50%, transparent); }
+.strip .pend0 { background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--you) 45%, transparent) 0 3px, transparent 3px 6px); }
+.strip .pend1 { background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--them) 45%, transparent) 0 3px, transparent 3px 6px); }
+.strip .fs { border-top-left-radius: 6px; border-bottom-left-radius: 6px; margin-left: 1px; }
+.strip .fe { border-top-right-radius: 6px; border-bottom-right-radius: 6px; margin-right: 1px; }
+.strip .reg:empty::after { content: ""; width: 4px; height: 4px; border-radius: 50%; background: #fff; }
 
 /* Modals --------------------------------------------------------------------------------- */
 .modal { position: fixed; inset: 0; background: #000a; display: flex; align-items: center; justify-content: center; padding: 16px; z-index: 10; }
@@ -156,23 +181,28 @@ pre.timeline { background: #0b0f18; border-radius: 10px; padding: 10px; font-siz
   <!-- Setup -->
   <section id="setup">
     <h1>Battle Arena</h1>
-    <p class="sub">Mega Great League, 3v3, in real time against the planner. Everything runs on this computer.</p>
+    <p class="sub">Mega Great League, 3v3, against the planner, turn by turn or in real time. Everything runs on this computer.</p>
     <div class="form">
       <div class="field"><label for="you">Your team</label><select id="you"></select></div>
       <div class="row2">
         <div class="field"><label for="lead">Lead</label><select id="lead"></select></div>
-        <div class="field"><label for="speed0">Speed</label>
-          <select id="speed0">
-            <option value="1">Real time</option><option value="0.75">0.75×</option>
-            <option value="0.5">Half speed</option><option value="0.25">Quarter speed</option>
+        <div class="field"><label for="pace">Pace</label>
+          <select id="pace">
+            <option value="turns:0.4">Turn by turn</option>
+            <option value="turns:0.8">Turn by turn, slower</option>
+            <option value="turns:step">Turn by turn, step every turn</option>
+            <option value="rt:1">Real time</option>
+            <option value="rt:0.5">Real time, half speed</option>
+            <option value="rt:0.25">Real time, quarter speed</option>
           </select></div>
       </div>
+      <div class="note" id="pace-note" style="margin-top:-6px; font-size:12px; color:var(--muted)"></div>
       <div class="field"><label for="them">Their team</label><select id="them"></select>
         <div class="note">Hidden until each one comes in, as in the game.</div></div>
       <div class="field"><label for="opponent">Opponent</label><select id="opponent"></select></div>
       <div class="row2">
-        <div class="field"><label for="shield">Shield prompt</label>
-          <select id="shield"><option value="4">4 seconds</option><option value="8">8 seconds</option><option value="none">No limit</option></select></div>
+        <div class="field"><label for="shield">Shield timer</label>
+          <select id="shield"><option value="4">4 s, real time</option><option value="8">8 s, real time</option><option value="none">No limit</option></select></div>
         <div class="field"><label for="rollouts">Opponent thinking</label>
           <select id="rollouts"><option value="12">12 rollouts</option><option value="48">48 rollouts</option></select></div>
       </div>
@@ -186,8 +216,9 @@ pre.timeline { background: #0b0f18; border-radius: 10px; padding: 10px; font-siz
       <h3 style="margin:22px 0 0">Your record here</h3>
       <table class="record" id="record"></table>
     </div>
-    <p class="help">Tap the field (or Space) for a fast move; Auto keeps fast moving. 1 and 2 throw charged moves
-      when your fast move finishes. S and D switch. Y and N answer the shield prompt. P pauses.</p>
+    <p class="help">Turn by turn: F (or tap the field) fast move, W wait a turn, 1 and 2 throw charged moves,
+      S and D switch, Enter steps a locked turn. Real time: Space for a fast move, A toggles auto attack, P pauses.
+      Y and N answer the shield prompt.</p>
   </section>
 
   <!-- Battle -->
@@ -214,8 +245,12 @@ pre.timeline { background: #0b0f18; border-radius: 10px; padding: 10px; font-siz
     </div>
 
     <div id="field">
+      <div class="strip" id="strip"></div>
+      <div class="spacer"></div>
       <ol class="feed" id="feed"></ol>
       <div class="hint" id="hint"></div>
+      <div class="status" id="status"></div>
+      <button class="next hidden" id="next">Next turn ▶ (Enter)</button>
       <div class="tap" id="tap">Tap here for a fast move</div>
     </div>
 
@@ -231,12 +266,16 @@ pre.timeline { background: #0b0f18; border-radius: 10px; padding: 10px; font-siz
       <div class="meta"><span id="me-fast"></span><span id="me-energy-text"></span></div>
     </div>
 
+    <div class="acts hidden" id="acts">
+      <button class="abtn fast" id="fastbtn">Fast move</button>
+      <button class="abtn" id="waitbtn">Wait<small>1 turn · W</small></button>
+    </div>
     <div class="charged" id="charged"></div>
-    <div class="lower">
+    <div class="lower" id="lower">
       <div id="bench" style="display:contents"></div>
       <button class="auto on" id="auto">AUTO</button>
     </div>
-    <div class="keys">Space fast · A auto · 1 2 charged · S D switch · P pause</div>
+    <div class="keys" id="keys"></div>
   </section>
 </div>
 
@@ -253,6 +292,7 @@ const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls)
 let setup = null, S = { phase: "setup" }, settings = null;
 // -1: the page just loaded, so skip what already happened; -2: a game we started, show it all.
 let seenFx = -1, seenBanner = -1, bannerTimer = null, modalKey = "", answeredKey = "", lastHp = {};
+let actedAsk = -1;   // turn by turn: the decision we've already answered
 
 const store = {
   get(k) { try { return JSON.parse(localStorage.getItem("arena." + k)); } catch { return null; } },
@@ -295,14 +335,16 @@ async function loadSetup() {
   if (setup.faced.length) option(them, "random-faced", "Random team you faced");
   group(them, "Teams you faced", setup.faced); group(them, "PvPoke top teams", setup.pvpoke);
   for (const o of setup.opponents) option(opp, o.value, `${o.value} — ${o.text}`);
-  const saved = store.get("settings");
-  if (saved) for (const [id, v] of Object.entries(saved)) {
-    const e = document.getElementById(id === "speed" ? "speed0" : id);
-    if (!e) continue;
+  const form = store.get("form") || {};
+  const restore = (id) => {
+    const e = document.getElementById(id), v = form[id];
+    if (!e || v === undefined || !e.closest("#setup")) return;
     if (e.type === "checkbox") e.checked = !!v; else if ([...e.options].some((o) => o.value === String(v))) e.value = String(v);
-  }
+  };
+  Object.keys(form).filter((id) => id !== "lead").forEach(restore);
   fillLead();
-  if (saved && saved.lead) $("#lead").value = String(saved.lead);
+  restore("lead");
+  paceNote();
   renderRecord(setup.record);
 }
 function renderRecord(rows) {
@@ -320,16 +362,28 @@ function renderRecord(rows) {
     t.append(tr);
   }
 }
+function paceNote() {
+  $("#pace-note").textContent = $("#pace").value.startsWith("turns")
+    ? "You pick an action on every turn you're free. A fast move takes its whole length: pick a 4-turn move and the next 3 turns play out without you."
+    : "A turn every half second, as in the game.";
+}
 function readSettings() {
+  const form = {};
+  document.querySelectorAll("#setup select, #setup input").forEach((e) => { form[e.id] = e.type === "checkbox" ? e.checked : e.value; });
+  store.set("form", form);
+  const [kind, value] = $("#pace").value.split(":");
   return {
     you: $("#you").value, lead: +$("#lead").value, them: $("#them").value, opponent: $("#opponent").value,
-    speed: +$("#speed0").value, shield_secs: $("#shield").value === "none" ? "none" : +$("#shield").value,
+    mode: kind === "turns" ? "turns" : "realtime",
+    step_secs: kind === "turns" ? (value === "step" ? "step" : +value) : 0.4,
+    speed: kind === "rt" ? +value : 1,
+    shield_secs: $("#shield").value === "none" ? "none" : +$("#shield").value,
     rollouts: +$("#rollouts").value, info: $("#info").checked, coach: $("#coach").checked,
   };
 }
 async function start(s) {
-  settings = s; store.set("settings", s);
-  seenFx = seenBanner = -2; modalKey = answeredKey = ""; lastHp = {};
+  settings = s;
+  seenFx = seenBanner = -2; modalKey = answeredKey = ""; lastHp = {}; actedAsk = -1;
   try { await api("/api/new", s); } catch (e) { alert(e.message); }
 }
 
@@ -370,9 +424,15 @@ function render(s) {
   });
   if (!s.me) return;
 
+  const turns = s.mode === "turns", act = canAct(s);
   $("#clock").textContent = fmtClock(s.left);
-  $("#opp").textContent = `vs ${s.opponent}`;
+  $("#opp").textContent = (turns ? `turn ${s.turn} · ` : "") + `vs ${s.opponent}`;
   $("#opp").title = s.opponent_note || "";
+  for (const id of ["#speed", "#pause", "#auto"]) $(id).classList.toggle("hidden", turns);
+  $("#acts").classList.toggle("hidden", !turns);
+  for (const id of ["#acts", "#charged", "#lower"]) $(id).classList.toggle("lockdim", turns && !act);
+  $("#keys").textContent = turns ? "F fast · W wait · 1 2 charged · S D switch · Enter next turn"
+    : "Space fast · A auto · 1 2 charged · S D switch · P pause";
   $("#pause").textContent = s.paused ? "▶" : "❚❚";
   if (document.activeElement !== $("#speed")) $("#speed").value = String(s.speed);
   $("#auto").classList.toggle("on", s.auto);
@@ -418,7 +478,7 @@ function render(s) {
     b.classList.toggle("ready", ready); b.classList.toggle("queued", !!queued);
     b.append(el("div", "mv", c.name), el("div", "cost", `${c.energy} energy` + (c.damage != null ? ` · ${c.damage} dmg` : "") + ` · [${i + 1}]`));
     if (mon.energy >= 2 * c.energy) b.append(el("span", "x2", "×2"));
-    b.disabled = !ready || s.phase !== "play";
+    b.disabled = !ready || !act;
     b.onpointerdown = (e) => { e.preventDefault(); throwCharged(i); };
     ch.append(b);
   });
@@ -432,12 +492,30 @@ function render(s) {
     b.append(el("div", "nm", `${m.name}`));
     const mini = el("div", "mini"), f = el("div"); f.style.width = (m.hp / m.max * 100) + "%"; mini.append(f); b.append(mini);
     b.append(el("div", "tm", m.hp === 0 ? "fainted" : me.switch > 0 ? fmtClock(me.switch) : ["S", "D"][k]));
-    b.disabled = m.hp === 0 || me.switch > 0 || s.phase !== "play";
+    b.disabled = m.hp === 0 || me.switch > 0 || !act;
     b.onpointerdown = (e) => { e.preventDefault(); switchTo(k); };
     bench.append(b);
   });
 
-  // Field: feed, hits, banner, hint
+  const fb = $("#fastbtn");
+  fb.textContent = mon.fast.name;
+  fb.append(el("small", null, `${mon.fast.turns} turn${mon.fast.turns > 1 ? "s" : ""} · +${mon.fast.gain} energy` +
+    (mon.fast.damage != null ? ` · ${mon.fast.damage} dmg` : "") + " · F"));
+  fb.disabled = $("#waitbtn").disabled = !act;
+
+  // Field: timeline strip, feed, hits, banner, hint, whose move it is
+  renderStrip(s);
+  let status = "", statusCls = "";
+  if (turns && s.phase === "play" && !s.prompt) {
+    if (act) { status = "Your move"; statusCls = "go"; }
+    else if (me.busy > 0) {
+      status = `${mon.fast.name}: turn ${mon.fast.turns - me.busy + 1} of ${mon.fast.turns}, locked`;
+      statusCls = "locked";
+    }
+  }
+  $("#status").textContent = status;
+  $("#status").className = "status " + statusCls;
+  $("#next").classList.toggle("hidden", !(turns && s.waiting_next));
   const feed = $("#feed"); feed.innerHTML = "";
   for (const f of s.feed.slice(-5)) feed.append(el("li", f.who, f.text));
   if (seenFx === -1) seenFx = s.fx.length ? s.fx[s.fx.length - 1].id : -2;
@@ -451,7 +529,7 @@ function render(s) {
   if (seenBanner === -1) seenBanner = lastCharged ? lastCharged.id : -2;
   if (lastCharged && lastCharged.id > seenBanner) { banner(lastCharged); seenBanner = lastCharged.id; }
   $("#hint").textContent = s.hint ? `Coach: ${s.hint}` : "";
-  $("#tap").textContent = s.phase === "countdown" ? "Get ready…" : s.auto ? "Auto attack on · tap or Space for one more" : "Tap here (or Space) for a fast move";
+  $("#tap").textContent = turns ? "" : s.phase === "countdown" ? "Get ready…" : s.auto ? "Auto attack on · tap or Space for one more" : "Tap here (or Space) for a fast move";
   let center = $("#field .center-msg");
   const msg = s.phase === "countdown" ? "Ready…" : s.paused ? "Paused" : "";
   if (msg && !center) { center = el("div", "center-msg"); $("#field").append(center); }
@@ -461,6 +539,53 @@ function render(s) {
   if (s.phase === "over" && s.result) return showResult(s.result);
   if (s.prompt) return showPrompt(s.prompt);
   hideModal();
+}
+
+function canAct(s = S) {
+  if (s.phase !== "play" || s.prompt || !s.me) return false;
+  return s.mode === "turns" ? s.choosing && s.ask !== actedAsk : true;
+}
+
+function renderStrip(s) {
+  const strip = $("#strip"), W = 24, t = s.turn;
+  const lo = Math.max(0, t - 17), hi = lo + W - 1;
+  strip.style.gridTemplateColumns = `34px repeat(${W}, 1fr)`;
+  const rows = [0, 1].map(() => Array.from({ length: W }, () => ({ cls: [], txt: "", color: "", title: "" })));
+  const at = (side, x) => (x >= lo && x <= hi ? rows[side][x - lo] : null);
+  for (const m of s.marks) {
+    if (m.k === "fast") {
+      for (let x = Math.max(m.t0, lo); x <= Math.min(m.t1, hi); x++) {
+        const c = rows[m.s][x - lo];
+        c.cls.push("f" + m.s);
+        if (x === m.t0) c.cls.push("fs");
+        if (x === m.t1) c.cls.push("fe", "reg");
+      }
+    } else if (m.k === "charged") {
+      const c = at(m.s, m.t0);
+      if (c) { c.txt = "●"; c.color = TYPE[m.type] || ""; c.title = m.move; }
+      const d = m.shielded && at(1 - m.s, m.t0);
+      if (d) { d.txt = "◆"; d.color = "#b7c7ff"; d.title = "shield"; }
+    } else {
+      const c = at(m.s, m.t0);
+      if (c) { c.txt = { faint: "✕", gulp: "G", switch: "⇄", in: "↑" }[m.k]; c.color = m.k === "faint" ? "var(--bad)" : ""; }
+    }
+  }
+  // Fast moves still going: yours from the turn you started it, theirs until it lands.
+  const pending = (side, from, to) => { for (let x = Math.max(from, lo); x <= Math.min(to, hi); x++) rows[side][x - lo].cls.push("pend" + side); };
+  if (s.me.due >= 0) pending(0, s.me.started, t + s.me.due);
+  if (s.foe.due >= 0) pending(1, t, t + s.foe.due);
+  strip.innerHTML = "";
+  strip.append(el("span", "lab", "turn"));
+  for (let x = lo; x <= hi; x++) strip.append(el("span", "num" + (x === t ? " now" : ""), x % 5 === 0 || x === t ? String(x) : ""));
+  ["You", "Them"].forEach((name, side) => {
+    strip.append(el("span", "lab", name));
+    rows[side].forEach((c, k) => {
+      const e = el("span", ["cell", ...c.cls, lo + k === t ? "now" : ""].join(" ").trim(), c.txt);
+      if (c.color) e.style.color = c.color;
+      if (c.title) e.title = c.title;
+      strip.append(e);
+    });
+  });
 }
 
 function banner(f) {
@@ -533,24 +658,33 @@ function showResult(r) {
 }
 
 // Input -------------------------------------------------------------------------------------
+function acted() {   // turn by turn: one press per decision, and the buttons lock until the next one
+  if (S.mode === "turns") { actedAsk = S.ask; render(S); }
+}
 function throwCharged(i) {
   const mon = S.me && S.me.mons[S.me.active];
-  if (S.phase !== "play" || !mon || mon.energy < mon.charged[i].energy) return;
-  S.queued = ["charged", i]; press({ do: "charged", i });
+  if (!canAct() || !mon || mon.energy < mon.charged[i].energy) return;
+  S.queued = ["charged", i]; press({ do: "charged", i }); acted();
 }
 function switchTo(k) {
-  if (S.phase !== "play" || !S.me || S.me.switch > 0) return;
+  if (!canAct() || S.me.switch > 0) return;
   const m = S.me.mons.filter((x) => x.i !== S.me.active)[k];
   if (!m || m.hp === 0) return;
-  S.queued = ["switch", m.i]; press({ do: "switch", i: m.i });
+  S.queued = ["switch", m.i]; press({ do: "switch", i: m.i }); acted();
 }
-function fast() { if (S.phase === "play") press({ do: "fast" }); }
+function fast() { if (canAct()) { press({ do: "fast" }); acted(); } }
+function waitTurn() { if (S.mode === "turns" && canAct()) { press({ do: "wait" }); acted(); } }
+function nextTurn() { if (S.waiting_next) press({ do: "next" }); }
 function answered() { answeredKey = modalKey; hideModal(); }
 function answerShield(on) { if (S.prompt && S.prompt.kind === "shield") { answered(); press({ do: "shield", on }); } }
 function answerReplace(k) { if (S.prompt && S.prompt.kind === "replace" && S.prompt.options[k]) { answered(); press({ do: "replace", i: S.prompt.options[k].i }); } }
 
 $("#field").addEventListener("pointerdown", (e) => { e.preventDefault(); fast(); });
 $("#auto").onclick = () => press({ do: "auto", on: !S.auto });
+$("#fastbtn").onclick = (e) => { e.stopPropagation(); fast(); };
+$("#waitbtn").onclick = waitTurn;
+$("#next").addEventListener("pointerdown", (e) => { e.stopPropagation(); e.preventDefault(); nextTurn(); });
+$("#pace").onchange = paceNote;
 $("#pause").onclick = () => press({ do: "pause", on: !S.paused });
 $("#quit").onclick = () => { if (S.phase === "over" || confirm("Quit this battle?")) press({ do: "quit" }); };
 $("#speed").onchange = (e) => press({ do: "speed", x: +e.target.value });
@@ -566,7 +700,10 @@ document.addEventListener("keydown", (e) => {
   if (S.phase === "setup" || S.phase === "quit") { if (k === "enter" && e.target.tagName !== "SELECT") start(readSettings()); return; }
   if (S.prompt && S.prompt.kind === "shield") { if (k === "y") answerShield(true); else if (k === "n") answerShield(false); return; }
   if (S.prompt && S.prompt.kind === "replace") { if (k === "1" || k === "2") answerReplace(+k - 1); return; }
-  if (k === " " || k === "f") { e.preventDefault(); fast(); }
+  if (S.mode === "turns" && e.repeat) return;   // holding a key doesn't chain moves turn by turn
+  if (k === "enter" || k === "arrowright") { e.preventDefault(); nextTurn(); }
+  else if (k === "w") waitTurn();
+  else if (k === " " || k === "f") { e.preventDefault(); fast(); }
   else if (k === "1" || k === "2" || k === "j" || k === "k") throwCharged({ 1: 0, j: 0, 2: 1, k: 1 }[k]);
   else if (k === "s" || k === "d") switchTo(k === "s" ? 0 : 1);
   else if (k === "a") press({ do: "auto", on: !S.auto });

@@ -829,19 +829,29 @@ When they throw at you, the game says how much the hit would do and asks whether
 see what the screen would show, plus their energy counted from their moves the way ManGo does.
 At the end you get the result and a timeline of the battle.
 
-### In real time, in your browser
+### In your browser, turn by turn or in real time
 
-`python3 -m experiments.arena` plays the same battles in real time. It opens a page at
+`python3 -m experiments.arena` plays the same battles in your browser. It opens a page at
 `http://127.0.0.1:8228`, and `--phone` also serves it on your Wi-Fi, so you can play on your phone.
-The battle runs in this engine at the game's pace:
+
+**Turn by turn** (the default), the game waits for your action on every turn you're free: a fast
+move, a charged move you can afford, a switch, or waiting a turn. A fast move takes its whole
+length, as in the game: pick a 4-turn move and the next 3 turns play out without you, with every
+button locked, unless a charged move interrupts it. Locked turns play out on their own, slower if
+you like, or one at a time with Enter. Shield prompts and picks after a faint wait for you. A strip
+at the top of the field shows the last two dozen turns: both sides' fast moves from start to the
+turn they register, charged moves, shields, switches and faints, and any fast move still going.
+
+**In real time**, the battle runs in this engine at the game's pace:
 - a turn every half second, and a pause after each charged move;
 - a shield prompt with a time limit (4 or 8 seconds, or none), which lets the hit through when it
   runs out;
 - a pick after a faint, with its own timer.
 
 Tap the field (or Space) for a fast move, or leave Auto on to keep fast moving. A charged move you
-press goes off when your fast move finishes, as in the game, and a switch pressed during the pause
-after a charged move is a free (0-turn) switch.
+press goes off when your fast move finishes, as in the game.
+
+Either way, a switch right after a charged move is a free (0-turn) switch.
 
 The page gets only what your screen would show: their bench stays hidden until it comes in.
 Two options sit on the setup screen:
@@ -895,7 +905,7 @@ Finished games go to `data/local/arena/games.jsonl`, which is local only. The se
                                my_battles.py (your own battles, replayed with the planner),
                                recorded_battles.py, recorded_paths.py (the same from Battle Turns, local),
                                regret.py (your decisions scored, local), play.py (you against the planner),
-                               arena.py and arena.html (the same in real time, in your browser),
+                               arena.py and arena.html (the same in your browser, turn by turn or in real time),
                                opponent_model.py (fit and check the opponent model, local),
                                top_players.py (top players' regret next to yours; your opponent model on them;
                                planners compared against real results, local),

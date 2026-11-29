@@ -577,7 +577,7 @@ class ArenaTests(unittest.TestCase):
         mine = pool[24]
         ours = set(mega.teams[mine].species)
         theirs = next(k for k in pool if k != mine and not ours & set(mega.teams[k].species))
-        opts = dict(opponent="baiter", shield_secs=0, replace_secs=0, seed=3, log=None, pace=False)
+        opts = dict(opponent="baiter", mode="realtime", shield_secs=0, replace_secs=0, seed=3, log=None, pace=False)
         opts.update(kw)
         return Game(mega, TeamPrior(mega), mine, theirs, **opts)
 
@@ -634,6 +634,49 @@ class ArenaTests(unittest.TestCase):
         g.battle.sides[0].switch_timer = 10
         g.press({"do": "switch", "i": 1})               # the switch timer isn't ready
         self.assertEqual(g.act(view), WAIT)
+
+    def test_turn_by_turn_a_fast_move_locks_you_out_for_its_whole_length(self):
+        import threading
+        import time
+        g = self.game(mode="turns", step_secs=0.005, pace=True)
+        mine = [m for m in mega.teams[g.mine].spec]
+        long_fast = max(mega.moves[f].turns for _, f, _ in mine)
+        self.assertGreater(long_fast, 1, "the test team needs a fast move longer than one turn")
+        g.press({"do": "charged", "i": 0})              # not being asked: ignored
+        g.press({"do": "fast"})
+        self.assertIsNone(g.intent)
+        th = g.start_thread()
+        asked, presses_while_locked = [], 0
+        deadline = time.time() + 60
+        while th.is_alive() and time.time() < deadline:
+            st = g.state()
+            if st.get("prompt"):                         # turn by turn, prompts wait for an answer
+                p = st["prompt"]
+                g.press({"do": "shield", "on": False} if p["kind"] == "shield"
+                        else {"do": "replace", "i": p["options"][0]["i"]})
+            elif st.get("choosing") and st.get("ask", 0) > len(asked):
+                me = st["me"]
+                asked.append((st["turn"], me["busy"]))
+                mon = me["mons"][me["active"]]
+                g.press({"do": "fast"} if len(asked) % 4 else {"do": "wait"})
+                if mon["energy"] >= mon["charged"][0]["energy"] and len(asked) % 3 == 0:
+                    g.press({"do": "charged", "i": 0})
+            elif st.get("phase") == "play" and not st.get("choosing"):
+                g.press({"do": "charged", "i": 1})       # mid fast move or between turns: must not count
+                with g.cv:
+                    if not g.choosing:
+                        self.assertIsNone(g.intent)
+                        presses_while_locked += 1
+            time.sleep(0.001)
+        th.join(5)
+        st = g.state()
+        self.assertEqual(st["phase"], "over", st["error"])
+        self.assertTrue(asked)
+        self.assertTrue(all(busy == 0 for _, busy in asked))   # only asked when free
+        # Turns you weren't asked about: your fast moves running (plus the opponent's charged moves).
+        self.assertLess(len(asked), g.battle.turn)
+        self.assertGreater(presses_while_locked, 0)
+        self.assertTrue(any(m["k"] == "fast" and m["s"] == 0 and m["t1"] > m["t0"] for m in st["marks"]))
 
 
 class RecordedBattleTests(unittest.TestCase):

@@ -735,6 +735,28 @@ class ArenaTests(unittest.TestCase):
         (row,) = record(d / "games.jsonl")
         self.assertEqual((row["games"], row["losses"]), (1, 1))
 
+    def test_the_shield_prompt_hides_which_move_is_coming(self):
+        import json
+        g = self.game()
+        g.battle = Battle([build_team(mega, g.ours), build_team(mega, list(mega.teams[g.theirs].spec))], seed=1)
+        view = g.battle.view(0)
+        sp = view.foe_species
+        likely = [mega.moves[m] for m in sp.moveset[1:]]
+        prompt = g._shield_prompt(view)
+        self.assertFalse({"move", "type", "damage"} & set(prompt))
+        # Nothing counted yet: it could be either of the moves ManGo expects.
+        self.assertEqual([c["name"] for c in prompt["could_be"]], [m.name for m in likely])
+        cheap = min(likely, key=lambda m: m.energy)
+        g.counter.energy[sp.id] = cheap.energy
+        if max(m.energy for m in likely) > cheap.energy:   # only the one they can afford
+            self.assertEqual([c["name"] for c in g._shield_prompt(view)["could_be"]], [cheap.name])
+        thrown = mega.moves[sp.moveset[1]]
+        for real in [m for m, _ in sp.charged_usage if m in mega.moves and m not in sp.moveset[1:]][:1]:
+            # A move ManGo doesn't expect: the prompt can't name it.
+            self.assertNotIn(mega.moves[real].name, json.dumps(g._shield_prompt(view)))
+        self.assertNotIn("could_be", self.game(info=False)._shield_prompt(view))
+        self.assertTrue(thrown.name)
+
     def test_turn_by_turn_a_fast_move_locks_you_out_for_its_whole_length(self):
         import threading
         import time

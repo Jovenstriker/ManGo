@@ -480,17 +480,38 @@ class Game:
                 self.seq += 1
 
     def shield(self, view: View, move) -> bool:
-        mon = view.mon
-        if mon.form == "disguised":
+        if view.mon.form == "disguised":
             return False   # Mimikyu's Disguise takes it for free
-        hit = damage(move, view.foe_species, mon.species, view.foe_stages[0], mon.def_stage)
-        prompt = {"kind": "shield", "move": move.name, "type": move.type, "attacker": view.foe_species.name,
-                  "hp": mon.hp, "shields": view.me.shields,
-                  "damage": hit if self.info else None, "ko": hit >= mon.hp if self.info else None}
-        if self.coach:
-            prompt["hint"] = "shield" if self.coach.shield(view, move) else "take it"
         self._publish()
-        return bool(self._ask(prompt, self.shield_secs, False))
+        return bool(self._ask(self._shield_prompt(view), self.shield_secs, False))
+
+    def _shield_prompt(self, view: View) -> dict:
+        """What the shield prompt shows: that a charged move is coming and from whom, not which
+        move, as in the game; you see it once you've decided. With ManGo info, the moves it could
+        be (their likely moves they have the counted energy for) and what each would do to you.
+        The coach weighs those same moves, never the real one."""
+        mon, foe = view.mon, view.foe_species
+        could = self._could_be(view)
+        prompt = {"kind": "shield", "attacker": foe.name, "hp": mon.hp, "shields": view.me.shields}
+        if self.info:
+            prompt["could_be"] = []
+            for m in could:
+                hit = damage(m, foe, mon.species, view.foe_stages[0], mon.def_stage)
+                prompt["could_be"].append({"name": m.name, "type": m.type, "damage": hit, "ko": hit >= mon.hp})
+        if self.coach and could:
+            says = [(m.name, bool(self.coach.shield(view, m))) for m in could]
+            if all(x for _, x in says) or not any(x for _, x in says):
+                prompt["hint"] = "shield" if says[0][1] else "take it"
+            else:
+                prompt["hint"] = "; ".join(f"{'shield' if x else 'take it'} if it's {n}" for n, x in says)
+        return prompt
+
+    def _could_be(self, view: View) -> list:
+        """The charged moves a throw could be: their likely ones they have the counted energy for
+        (all of their likely ones if the count says none)."""
+        _, _, likely = self._likely_moves(view)
+        energy = self.counter.energy.get(view.foe_species.id, 0)
+        return [m for m in likely if energy >= m.energy] or likely
 
     def replace(self, view: View) -> int:
         bench = view.me.bench()
@@ -608,10 +629,9 @@ class Game:
                     "seen": seen},
         }
 
-    def _likely(self, view: View) -> dict:
-        """What ManGo shows for the Pokémon they have in: its fast move and two charged moves, the
-        ones you've seen and otherwise PvPoke's moveset for it (then its most used), each with
-        how many of their fast moves until they can throw it, from their counted energy."""
+    def _likely_moves(self, view: View):
+        """(what you've seen of it, fast move, two charged moves) ManGo expects the Pokémon they
+        have in to run: the ones you've seen, then PvPoke's moveset for it, then its most used."""
         gd, sp = self.gd, view.foe_species
         seen = view.foe_seen().get(sp.id, {"fast": None, "charged": set()})
         fast = seen["fast"] or gd.moves.get(sp.moveset[0]) or gd.moves[movepool(gd, sp.id)[0][0]]
@@ -620,12 +640,18 @@ class Game:
         for m in order:
             if m in gd.moves and m not in picked:
                 picked.append(m)
-        energy = self.counter.energy.get(sp.id, 0)
+        return seen, fast, [gd.moves[m] for m in picked[:2]]
+
+    def _likely(self, view: View) -> dict:
+        """What ManGo shows for the Pokémon they have in: its fast move and two charged moves
+        (_likely_moves), each with how many of their fast moves until they can throw it, from
+        their counted energy."""
+        seen, fast, moves = self._likely_moves(view)
+        energy = self.counter.energy.get(view.foe_species.id, 0)
         charged = []
-        for m in picked[:2]:
-            mv = gd.moves[m]
+        for mv in moves:
             need = max(0, math.ceil((mv.energy - energy) / fast.energy_gain)) if fast.energy_gain else 0
-            charged.append({"name": mv.name, "type": mv.type, "energy": mv.energy, "seen": m in seen["charged"],
+            charged.append({"name": mv.name, "type": mv.type, "energy": mv.energy, "seen": mv.id in seen["charged"],
                             "ready": energy >= mv.energy, "fast": need, "turns": need * fast.turns})
         return {"fast": {"name": fast.name, "type": fast.type, "turns": fast.turns, "gain": fast.energy_gain,
                          "seen": seen["fast"] is not None}, "charged": charged, "energy": energy}

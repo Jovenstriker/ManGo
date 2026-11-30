@@ -876,6 +876,11 @@ Two options sit on the setup screen:
   seen, and PvPoke's moveset for the rest, shown dimmer until seen. For each charged move it says
   READY or how many of their fast moves (and turns) until they can throw it. It also shows the
   damage each of your moves would do.
+
+When they throw, the shield prompt says a charged move is coming and from whom, not which move, as
+in the game. You see the move once you've decided. With ManGo info on, the prompt lists the moves
+it could be, going by their counted energy, and what each would do to you. The coach's advice
+weighs those same moves, never the real one.
 - **Coach** shows what the planner would do in your place.
 
 The setup screen also picks:

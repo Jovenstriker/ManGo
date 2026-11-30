@@ -207,6 +207,10 @@ table.record td.num, table.record th.num { text-align: right; font-variant-numer
 .timer { height: 5px; background: #0b0f18; border-radius: 3px; margin-top: 14px; overflow: hidden; }
 .timer div { height: 100%; background: var(--warn); transition: width .1s linear; }
 .ko { color: var(--bad) !important; font-weight: 700; }
+.could { display: grid; gap: 4px; margin: 6px 0 2px; }
+.could-row { --c: #888; display: flex; justify-content: space-between; gap: 8px; font-size: 13px;
+  background: var(--panel-2); border-left: 4px solid var(--c); border-radius: 6px; padding: 5px 8px; }
+.could-row.kos span { color: var(--bad); font-weight: 700; }
 pre.timeline { background: #0b0f18; border-radius: 10px; padding: 10px; font-size: 11px; line-height: 1.25; overflow-x: auto; margin: 12px 0; user-select: text; -webkit-user-select: text; }
 .result-win { color: var(--good); }
 .result-lose { color: var(--bad); }
@@ -752,16 +756,26 @@ function showModal(key, build) {
 function hideModal() { modalKey = ""; $("#modal").classList.add("hidden"); }
 
 function showPrompt(p) {
-  const key = p.kind + ":" + S.turn + ":" + (p.move || p.fainted);
+  const key = p.kind + ":" + S.turn + ":" + (p.attacker || p.fainted);
   if (key === answeredKey) return;   // answered; the server hasn't caught up yet
   showModal(key, () => {
     const b = $("#box"); b.innerHTML = "";
     if (p.kind === "shield") {
-      b.append(el("h2", null, `${p.attacker} throws ${p.move}!`));
-      if (p.damage != null) {
-        const line = el("p"); line.innerHTML = `It would do <b>${p.damage}</b> to your ${S.me.mons[S.me.active].name} at <b>${p.hp}</b> HP.`;
-        b.append(line);
-        if (p.ko) b.append(el("p", "ko", "That knocks you out."));
+      // Like the game: which move it is shows only after you decide.
+      b.append(el("h2", null, "Attack incoming!"));
+      const line = el("p");
+      line.innerHTML = `Their ${p.attacker} is throwing a charged move at your ${S.me.mons[S.me.active].name} ` +
+        `(<b>${p.hp}</b> HP). Shield it?`;
+      b.append(line);
+      if (p.could_be && p.could_be.length) {
+        const list = el("div", "could");
+        for (const c of p.could_be) {
+          const row = el("div", "could-row" + (c.ko ? " kos" : ""));
+          row.style.setProperty("--c", TYPE[c.type] || "#888");
+          row.append(el("b", null, c.name), el("span", null, `${c.damage} damage` + (c.ko ? ", knocks you out" : "")));
+          list.append(row);
+        }
+        b.append(el("p", null, "From their energy, it could be:"), list);
       }
       if (p.hint) b.append(el("p", "hint", `Coach: ${p.hint}`));
       const c = el("div", "choices two");

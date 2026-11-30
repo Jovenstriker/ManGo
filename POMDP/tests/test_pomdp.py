@@ -329,6 +329,41 @@ class PlannerTests(unittest.TestCase):
         b.sides[1].mons[1].hp = 0                               # their last Pokémon: energy is no use after
         self.assertEqual(farmer.act(b.view(0))[0], "charged")
 
+    def test_the_game_solver_finds_the_equilibrium(self):
+        from mango_pomdp.duel import solve_matrix
+        from mango_pomdp.equilibrium import solve_game
+        x, y, v = solve_game([[0, -1, 1], [1, 0, -1], [-1, 1, 0]])   # rock, paper, scissors
+        self.assertAlmostEqual(v, 0.0)
+        for p in x + y:
+            self.assertAlmostEqual(p, 1 / 3)
+        rng = random.Random(0)
+        for _ in range(200):
+            n, m = rng.randint(1, 6), rng.randint(1, 6)
+            M = [[rng.uniform(-1, 1) for _ in range(m)] for _ in range(n)]
+            x, y, v = solve_game(M)
+            self.assertAlmostEqual(min(sum(x[i] * M[i][j] for i in range(n)) for j in range(m)), v)   # x guarantees v
+            self.assertAlmostEqual(max(sum(y[j] * M[i][j] for j in range(m)) for i in range(n)), v)   # y holds it to v
+            if n <= 3 and m <= 3:
+                self.assertAlmostEqual(v, solve_matrix(M)[2])
+
+    def test_the_equilibrium_bot_shields_without_knowing_the_move(self):
+        from mango_pomdp.equilibrium import Equilibrium
+        b = Battle([[mon("medicham"), mon("registeel")], [mon("azumarill"), mon("swampert")]], seed=0)
+        bot = Equilibrium(gd, prior, rollouts=3, seed=1)
+        bot.start(0)
+        bot.observe(b.log)
+        azu = b.sides[1].mon
+        azu.energy = 100
+        bot.belief.counter.energy[azu.species.id] = 100
+        decisions = []
+        for move in azu.charged:   # whichever move is really coming, the same randomness gives the same call
+            state = bot.rng.getstate()
+            decisions.append(bot.shield(b.view(0), move))
+            bot.rng.setstate(state)
+        self.assertEqual(len(set(decisions)), 1)
+        self.assertEqual(set(bot.belief.style_posterior()), {"none"})   # no guess at how you play
+        self.assertIn(bot.act(b.view(0)), b.view(0).legal_actions())
+
     def test_the_endgame_plays_the_exact_1v1_solution(self):
         from mango_pomdp.duel import DuelPlayer
         from mango_pomdp.planner import Planner

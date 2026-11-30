@@ -111,7 +111,7 @@ class Equilibrium(Planner):
     `rollouts` is the number of play-outs per pair of choices."""
 
     def __init__(self, gd, prior, rollouts: int = 12, seed: int | None = None, name: str = "equilibrium",
-                 play_eps: float = 0.0, anchor: float | None = None, informed_shield: bool = False, **kw):
+                 play_eps: float = 0.1, anchor: float | None = None, informed_shield: bool = False, **kw):
         """`play_eps`: how often the play-outs choose at random, for both sides. `anchor`: keep the
         default policy's action unless the equilibrium beats it by that many standard errors.
         `informed_shield` (a diagnostic, not fair play): shield knowing which move is coming."""

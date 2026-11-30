@@ -876,6 +876,51 @@ bot less overconfident against you but nowhere near right, and it loses to the c
 single fixed opponent policy is too narrow a model: the four styles at least spread its bets. The
 endgame makes no measurable difference. Neither is the arena's default.
 
+**What else was wrong.** Looking at games you won showed two more wrong assumptions, now fixed:
+- **That your team is on PvPoke's list.** `planner-list` took it as certain, so with only your
+  Thievul seen, it was 91% sure your back line was Cramorant and Stunfisk (the 3 listed teams with
+  Thievul), when it was Shadow Blaziken and Jumpluff. Of the 63 teams in your recorded battles, 1
+  is exactly a PvPoke top team and 9 share two Pokémon with one. `TeamListPrior` now has a
+  `listed_share`, the chance their team is on the list at all; the arena uses 15%, and its team
+  guess covers all 222 Pokémon in the data (your Shadow Blaziken ranks 247th, outside the top 100
+  it drew from). On the game in question, staying in with Fearow went from +0.89 to +0.05.
+- **That nobody farms down.** No style ever held its energy to farm a Pokémon down, so the bot
+  let your Thievul farm its Fearow and walk away with 42 energy. Every rollout policy now farms
+  down when it's plainly right (`planner._Farmer`): no shields left, and fast moves finish their
+  Pokémon before it can afford a charged move.
+
+## A bot that doesn't guess how you play
+
+`equilibrium.py` (`equilibrium-list` in the arena) assumes nothing about your play, only that you
+make the best reply:
+- **Each free turn is a small game.** Rows are its options (fast move, each charged move it can
+  afford, switching or staying free when it matters); columns are yours (fast move, your cheaper or
+  bigger charged move if your counted energy allows, a switch). Each pair is played out from the
+  battle as it stands, both sides then on the same default policy with 10% random choices, and
+  the game is solved for its equilibrium (`solve_game`, a small linear program). It plays the
+  equilibrium mix, so when baiting is right some of the time, it baits some of the time.
+- **It shields blind.** Like you, it doesn't know which move is coming: the moves you could have
+  thrown, by your counted energy, against shielding or not, solved the same way. In its play-outs
+  both sides shield as if the hardest-hitting move the thrower could afford were coming.
+- **Its belief only tracks your team.** Its one opponent "style", `none`, is uninformative, so
+  your decisions never reweight anything; only what you reveal does.
+
+Against the current bot, on listed teams (150 pairs × 2 sides, both at 12 rollouts, before the
+farming and team-list fixes):
+
+| Variant | Score |
+|---|---|
+| As first built (deterministic play-outs) | 0.332 ± 0.027 |
+| 10% random play-outs (now the default) | 0.380 ± 0.024 |
+| … and keeping its default unless the equilibrium is clearly better | 0.383 ± 0.029 |
+| … and knowing which move is coming when it shields (a diagnostic) | 0.395 ± 0.028 |
+
+It's still weaker, for two reasons. Only the current turn is solved as a game; everything after
+comes from the fixed default, and that's most of a battle. And bot against bot flatters the
+current planner: the equilibrium bot plays its baiter-like default most of the time, which is one
+of the styles the planner models, so the planner reads it well. Shielding blind costs it about 1
+point. How it does against you only your games can tell.
+
 ## Playing against the planner
 
 `python3 -m experiments.play` is a 3v3 battle in the terminal: you play one side, and the

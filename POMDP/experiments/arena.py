@@ -74,6 +74,7 @@ BLIND = ("planner-list-mixed", "pomcp-list-mixed")
 OPPONENTS = {
     "planner-list": "Rollout planner that knows PvPoke's top teams",
     "planner-list-mirror": "Rollout planner that assumes you play like it does; 1v1 endgames played exactly",
+    "equilibrium-list": "Each turn solved as a game against your best reply; no guess at how you play; shields blind",
     "planner-list-mixed": "Rollout planner, top teams, weighs five opponent styles",
     "pomcp-list-mixed": "POMCP: the same, with a search tree over its later decisions",
     "blind": "Rollout planner or POMCP at random, revealed at the end",

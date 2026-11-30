@@ -291,6 +291,37 @@ class PlannerTests(unittest.TestCase):
         azu.energy = 0
         self.assertIsNone(turns_to_throw(b, 1, "baiter"))               # one Bubble won't get there
 
+    def test_a_mirror_opponent_plays_like_the_planners_own_default(self):
+        from mango_pomdp.planner import Planner, _Catcher
+        from mango_pomdp.policies import ThrowContext, Timed, throw_probs
+        b = Battle([[mon("medicham"), mon("registeel")], [mon("azumarill"), mon("swampert")]], seed=0)
+        p = Planner(gd, prior, rollouts=2, styles=("mirror",), seed=1)
+        p.start(0)
+        theirs = p._theirs(5, "mirror", b)
+        self.assertIsInstance(theirs, _Catcher)            # it catches, like ours
+        self.assertIsInstance(theirs.base, Timed)           # and times its throws
+        self.assertEqual(theirs.base.base.style, "baiter")  # with the baiter's throws and shields
+        self.assertEqual(theirs.side, 1)
+        azu, med = b.sides[1].mon, b.sides[0].mon
+        ctx = ThrowContext(azu.species, azu.charged, 100, 0, med.species, med.hp, 0, 2)
+        self.assertEqual(throw_probs("mirror", ctx, 0.1), throw_probs("baiter", ctx, 0.1))   # as the belief reads it
+        self.assertEqual(set(p.belief.style_posterior()), {"mirror"})
+
+    def test_the_endgame_plays_the_exact_1v1_solution(self):
+        from mango_pomdp.duel import DuelPlayer
+        from mango_pomdp.planner import Planner
+        b = Battle([[mon("medicham"), mon("registeel")], [mon("azumarill"), mon("swampert")]], seed=0)
+        p = Planner(gd, prior, rollouts=2, endgame=True, seed=1)
+        p.start(0)
+        p.observe(b.log)
+        self.assertIsNone(p.endgame.player(b.view(0), p.belief))   # two left each: the planner plays
+        for side in b.sides:   # down to one each
+            side.mons[1].hp = 0
+        dp = p.endgame.player(b.view(0), p.belief)
+        self.assertIsInstance(dp, DuelPlayer)
+        self.assertIn(p.act(b.view(0)), b.view(0).legal_actions())
+        self.assertIs(p.endgame.player(b.view(0), p.belief), dp)   # one solve per pair of movesets
+
     def test_rollout_policy_catches_a_big_hit_on_a_resist(self):
         from mango_pomdp.planner import _Catcher
         b = Battle([[mon("medicham"), mon("registeel")], [mon("azumarill", charged=["ICE_BEAM", "HYDRO_PUMP"])]],

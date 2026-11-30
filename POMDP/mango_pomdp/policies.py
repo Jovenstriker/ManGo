@@ -80,8 +80,14 @@ def matchup(mon: Mon, hp: int, foe: Species, foe_hp: int, foe_seen: dict | None)
 
 # Styles -----------------------------------------------------------------------------------
 
+# "mirror" is an opponent who plays as the planner's own default policy does (planner._theirs):
+# the baiter's throws and shields, with good timing and catching. Its decisions read as the baiter's.
+ALIAS = {"mirror": "baiter"}
+
+
 def preferred_throw(style: str, ctx: ThrowContext) -> int | None:
     """Index of the charged move this style throws now, or None to keep fast moving."""
+    style = ALIAS.get(style, style)
     affordable = [i for i, c in enumerate(ctx.charged) if ctx.energy >= c.energy]
     if not affordable:
         return None
@@ -111,6 +117,7 @@ def preferred_throw(style: str, ctx: ThrowContext) -> int | None:
 
 
 def throw_probs(style: str, ctx: ThrowContext, eps: float) -> dict[int | None, float]:
+    style = ALIAS.get(style, style)
     options: list[int | None] = [None] + [i for i, c in enumerate(ctx.charged) if ctx.energy >= c.energy]
     if style == "learned":   # opponent_model.Learned: the belief learns nothing from it about style
         return {o: 1 / len(options) for o in options}
@@ -127,6 +134,7 @@ def throw_probs(style: str, ctx: ThrowContext, eps: float) -> dict[int | None, f
 
 
 def shield_prob(style: str, ctx: ShieldContext, eps: float) -> float:
+    style = ALIAS.get(style, style)
     if ctx.shields <= 0:
         return 0.0
     if style == "learned":   # uninformative about style, as in throw_probs
@@ -152,7 +160,7 @@ class Heuristic:
     """A player that follows one style. Plays from a View only, so it never sees your energy."""
 
     def __init__(self, style: str, eps: float = 0.1, seed: int | None = None, switches: bool = True):
-        self.style = style
+        self.style = ALIAS.get(style, style)
         self.eps = eps
         self.rng = random.Random(seed)
         self.switches = switches

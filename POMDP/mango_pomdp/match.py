@@ -10,7 +10,7 @@ from .team_prior import TeamListPrior, TeamPrior, TeamSpec, build_team
 
 PLAYERS = ("random", *STYLES, "planner", "planner-flat", "planner-1style", "planner-list", "oracle",
            "planner-learned", "planner-list-learned", "planner-mixed", "planner-list-mixed",
-           "pomcp", "pomcp-mixed", "pomcp-list-mixed")
+           "pomcp", "pomcp-mixed", "pomcp-list-mixed", "planner-mirror", "planner-list-mirror")
 
 
 POMCP_SETTINGS = {"depth": int, "c": float, "lean": float, "fpu": float}
@@ -84,6 +84,12 @@ def make_player(name: str, gd: GameData, prior: TeamPrior, seed: int,
                        styles=STYLES + ("learned",), seed=seed, name=name, **kw)
     if name == "planner-list":
         return Planner(gd, TeamListPrior(gd, teams, fallback=prior), rollouts=rollouts, seed=seed, name=name, **kw)
+    # The opponent assumed to play like the planner itself, and a 1v1 endgame played exactly.
+    if name == "planner-mirror":
+        return Planner(gd, prior, rollouts=rollouts, styles=("mirror",), endgame=True, seed=seed, name=name, **kw)
+    if name == "planner-list-mirror":
+        return Planner(gd, TeamListPrior(gd, teams, fallback=prior), rollouts=rollouts, styles=("mirror",),
+                       endgame=True, seed=seed, name=name, **kw)
     # POMCP: the same planners with a search tree over your later decisions (pomcp.py).
     if name == "pomcp":
         return POMCP(gd, prior, rollouts=rollouts, seed=seed, **name_kw, **kw)

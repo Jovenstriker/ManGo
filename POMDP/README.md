@@ -847,6 +847,35 @@ So POMCP is the better judge of real positions, and it beats the rollout planner
 It isn't the default, because it doesn't win more of your replayed battles or more games
 against the heuristic styles.
 
+## Why you beat it, and two things that didn't fix it
+
+In your first 12 arena games after the rule fixes you won 10. Replaying them with a copy of the bot
+watching from its side shows why: it's badly overconfident. Early in a battle it expected +0.30 on
+average (−1 a sure loss, +1 a sure win), about a 65% chance, and the real result was −0.67. In one
+game it rated itself +0.93 halfway through, and lost. Its rollouts play you as one of the four
+heuristic styles (it settled on nuker), so it picks moves that only pay off if you misplay: baits
+that can't be its big move, cheap hits into a resist, constant switching.
+
+Two changes, both in `planner.py` and off by default:
+- **"mirror" opponent** (`styles=("mirror",)`): the rollouts play you as the planner's own default
+  policy, the credible-bait baiter with throw timing and catching, instead of guessing a style.
+- **Exact endgame** (`endgame=True`): with one Pokémon left on each side, it plays the 1v1 solver's
+  equilibrium (their moves as seen, the rest from the belief), which assumes only that they play
+  their best. Pokémon whose form changes mid-battle are left to the planner.
+
+`planner-list-mirror` has both. Measured:
+
+| | Current bot (`planner-list`) | Mirror + endgame |
+|---|---|---|
+| Your 12 games, early: expected | +0.30 | +0.10 |
+| Your 12 games, early: what happened | −0.67 | −0.67 |
+| Head to head against `planner-list`, 150 pairs × 2 sides | — | 0.428 ± 0.026 |
+
+Mirror alone also scores 0.428 ± 0.026, and the endgame alone 0.515 ± 0.026. So the mirror makes the
+bot less overconfident against you but nowhere near right, and it loses to the current bot. A
+single fixed opponent policy is too narrow a model: the four styles at least spread its bets. The
+endgame makes no measurable difference. Neither is the arena's default.
+
 ## Playing against the planner
 
 `python3 -m experiments.play` is a 3v3 battle in the terminal: you play one side, and the

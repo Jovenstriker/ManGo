@@ -227,12 +227,68 @@ class _First:
         return self.then.replace(view)
 
 
+class _Endgame:
+    """One Pokémon left on each side: play the exact 1v1 solution (duel.py). It assumes nothing about
+    how they play, only that they play their best, and can't be exploited. Their moves are the ones
+    you've seen, then the belief's most likely moveset. Not used for Pokémon whose form changes
+    mid-battle (Mimikyu, Cramorant, Morpeko), which the solver doesn't model."""
+
+    def __init__(self, gd: GameData, seed: int | None):
+        self.gd, self.rng = gd, random.Random(seed)
+        self.players: dict = {}   # one solved duel, and the player for it, per pair of movesets
+
+    def player(self, view: View, belief: Belief, incoming: Move | None = None):
+        from .duel import DuelPlayer, Fighter, make_duel
+        if view.me.remaining() != 1 or view.foe_remaining != 1:
+            return None
+        me, sp = view.mon, view.foe_species
+        if me.species.ability or sp.ability:
+            return None
+        fast, charged = self._their_moves(sp.id, belief, incoming)
+        if fast is None or not charged:
+            return None
+        gd = self.gd
+        mine = Fighter(me.species, me.fast, tuple(me.charged))
+        theirs = Fighter(sp, gd.moves[fast], tuple(gd.moves[c] for c in charged))
+        pair = (mine, theirs) if view.side == 0 else (theirs, mine)
+        key = tuple((f.species.id, f.fast.id, tuple(c.id for c in f.charged)) for f in pair)
+        if key not in self.players:
+            dp = DuelPlayer(make_duel(*pair), seed=self.rng.randrange(1 << 30))
+            dp.start(view.side)
+            self.players[key] = dp
+        dp = self.players[key]
+        dp.foe_energy = belief.counter.energy.get(sp.id, 0)
+        return dp
+
+    def _their_moves(self, sid: str, belief: Belief, incoming: Move | None):
+        """Their moveset: what's been seen, filled in with the belief's most likely, and holding
+        `incoming` (the move they're throwing at you now) if there is one."""
+        weights: dict = {}
+        for p, w in zip(belief.particles, belief.weights):
+            if sid in p.moves:
+                weights[p.moves[sid]] = weights.get(p.moves[sid], 0.0) + w
+        seen = belief.revealed.get(sid, {"fast": None, "charged": set()})
+        if weights:
+            fast, charged = max(weights, key=weights.get)
+        else:
+            fast, charged = seen["fast"], tuple(seen["charged"])
+        fast = seen["fast"] or fast
+        charged = list(dict.fromkeys(sorted(seen["charged"]) + [c for c in charged if c in self.gd.moves]))[:2]
+        if incoming is not None and incoming.id not in charged:
+            charged = [incoming.id] + [c for c in charged if c != incoming.id][:1]
+        return fast, tuple(charged)
+
+
 class Planner:
     def __init__(self, gd: GameData, prior: TeamPrior, rollouts: int = 12, particles: int = 200,
                  styles: tuple[str, ...] = STYLES, eps: float = 0.1, rollout_style: str = "baiter",
                  seed: int | None = None, oracle: tuple[TeamSpec, str] | None = None, name: str = "planner",
                  z: float = 1.0, margin_weight: float = 0.2, switch_at: str = "any",
-                 rollout_catch: bool = True, timing: bool = True, z_extra: float = 3.0, farm: bool = True):
+                 rollout_catch: bool = True, timing: bool = True, z_extra: float = 3.0, farm: bool = True,
+                 endgame: bool = False):
+        """`styles` are the opponents the belief weighs; "mirror" is one who plays like this
+        planner's own default policy. With `endgame`, a 1v1 (one Pokémon left each) is played by
+        the exact solver instead (_Endgame)."""
         if switch_at not in SWITCH_AT:
             raise ValueError(f"switch_at must be one of {SWITCH_AT}")
         self.switch_at = switch_at
@@ -250,6 +306,7 @@ class Planner:
         self.name = name
         self.belief: Belief | None = None
         self.decisions = 0
+        self.endgame = _Endgame(gd, seed) if endgame else None
 
     def _ours(self, seed):
         """Our default policy (also our rollout policy): the rollout style, throwing on good timing."""
@@ -304,6 +361,10 @@ class Planner:
         return self.switch_at != "start" and view.turn == self.last_charged + 1
 
     def act(self, view: View) -> tuple[str, int]:
+        if self.endgame and not self.oracle:
+            dp = self.endgame.player(view, self.belief)
+            if dp is not None:
+                return dp.act(view)
         legal = view.legal_actions()
         cands = [a for a in legal if a[0] == "fast" or a[0] == "charged"]
         switches = [a for a in legal if a[0] == "switch"]
@@ -334,6 +395,10 @@ class Planner:
     def shield(self, view: View, move: Move) -> bool:
         if view.me.shields == 0:
             return False
+        if self.endgame and not self.oracle:
+            dp = self.endgame.player(view, self.belief, incoming=move)
+            if dp is not None:
+                return dp.shield(view, move)
         foe = 1 - view.side
 
         def apply(b: Battle, choice: bool, ctrls) -> None:
@@ -372,7 +437,15 @@ class Planner:
         return mine
 
     def _theirs(self, seed: int, style: str, b: Battle):
-        """The opponent in one rollout: the sampled style, or the learned model."""
+        """The opponent in one rollout: the sampled style, the learned model, or "mirror": the
+        policy this planner itself plays by default (credible baits, throw timing, catching)."""
+        if style == "mirror":
+            theirs = Heuristic(self.rollout_style, eps=0.0, seed=seed + 1)
+            if self.timing:
+                theirs = Timed(theirs)
+            if self.rollout_catch and self.switch_at in ("catch", "any"):
+                theirs = _Catcher(theirs, b, 1 - self.side, self.rollout_style)
+            return theirs
         if style == "learned":   # the model fitted on your recorded opponents (opponent_model)
             from .opponent_model import Learned, default_model
             model = default_model()

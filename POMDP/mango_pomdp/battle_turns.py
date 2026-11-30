@@ -48,7 +48,7 @@ from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from .battle import CHARGED, FAST, SWITCH_TURNS, Battle, Event, Mon, Side, View
+from .battle import CHARGED, CHARGED_SWITCH_TURNS, FAST, SWITCH_TURNS, Battle, Event, Mon, Side, View
 from .gamedata import GameData, Move, damage
 
 TeamSpec = list[tuple[str, str, tuple[str, ...]]]
@@ -388,6 +388,8 @@ def replay(gd: GameData, battle: RecordedBattle, turns: list[dict], scale: dict 
                     "target_shields": shields[other[s]], "target_form": "disguised" if body.endswith("(disguise)") else "",
                     "attacker_hp": hp[s, att], "type": mv.type})
                 last_charged = t
+                for x in last_switch:   # every charged move takes 10 s off both switch timers
+                    last_switch[x] -= CHARGED_SWITCH_TURNS
                 thrown[s, att] += 1
                 taken[other[s], dfn] += 1
                 history[s][0] = body.endswith("(shielded)")

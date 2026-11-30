@@ -109,7 +109,7 @@ measure what knowing their moves is worth.
 |---|---|
 | State | Both teams' HP, energy and buff stages, shields, switch timers, who is mid fast move, the battle clock, plus the opponent's hidden team, movesets and play style |
 | Actions | When your fast move finishes: fast move, a charged move you can afford, or a switch. When a charged move comes in: shield or not. After a faint: which Pokémon to bring in |
-| Transitions | `battle.py`: deterministic 0.5s turns following PvPoke's `Battle.js` and its fast move registration guide (damage formula, fast moves register on their last turn, charged moves interrupt fast moves and reset cooldowns, CMP, 45s switch timer, 4-minute clock). Randomness comes only from buff chances, CMP ties, and the opponent's policy |
+| Transitions | `battle.py`: deterministic 0.5s turns following PvPoke's `Battle.js` and its fast move registration guide (damage formula, fast moves register on their last turn, charged moves interrupt fast moves and reset cooldowns, CMP, 45s switch timer, of which every charged move takes 10 s off both players', shielded or not, 4-minute clock). Randomness comes only from buff chances, CMP ties, and the opponent's policy |
 | Observations | `battle.View`: your team in full; the opponent's active Pokémon, its HP and buff stages, shields, Pokémon left, and every move they've used. Never their energy, bench or unused moves |
 | Reward | +1 win, −1 loss, 0 tie, at the end |
 
@@ -128,7 +128,11 @@ everything and so carry no signal. Movesets follow PvPoke's usage counts.
 
 **Play style** is a distribution over four opponent models (`policies.py`): *shielder*,
 *baiter*, *nuker* and *casual*. Each one is stochastic (ε = 0.1), so it defines a likelihood
-for every decision you see the opponent make.
+for every decision you see the opponent make. The baiter baits only when the bait is credible:
+while you have a shield, it throws its cheaper move if its bigger one is affordable too (counting
+energy, you can't tell which is coming), or the cheaper one is a threat on its own (it would knock
+you out, or do 40% of your HP). Otherwise it keeps fast moving toward the bigger one. Until
+2026-11-30 it baited whenever it could, even with a cheap move that barely scratched you.
 
 `belief.py` combines these into a particle filter (200 particles). Each particle is one full
 hypothesis: three species, their movesets, and a style.

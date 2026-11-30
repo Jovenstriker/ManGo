@@ -93,7 +93,11 @@ def preferred_throw(style: str, ctx: ThrowContext) -> int | None:
         return cheapest if ctx.target_shields else max(affordable, key=lambda i: dmg[i])
     if style == "baiter":
         if ctx.target_shields:
-            return cheapest
+            # A bait only works if it's credible: they count your energy, so the bigger move has to
+            # be affordable too (they can't tell which is coming), or the cheap move has to be a
+            # threat on its own. Otherwise keep fast moving toward the bigger one.
+            threat = dmg[cheapest] >= ctx.target_hp or dmg[cheapest] >= 0.4 * ctx.target.hp
+            return cheapest if best == cheapest or best in affordable or threat else None
         if kills:
             return min(kills, key=lambda i: ctx.charged[i].energy)
         return best if best in affordable else None

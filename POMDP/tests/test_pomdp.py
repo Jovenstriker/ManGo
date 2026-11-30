@@ -284,9 +284,8 @@ class PlannerTests(unittest.TestCase):
         from mango_pomdp.planner import turns_to_throw
         b = Battle([[mon("medicham")], [mon("azumarill")]], seed=0)   # Azumarill: Bubble, 3 turns
         azu = b.sides[1].mon
-        cheap = min(c.energy for c in azu.charged)
-        azu.energy = cheap
-        self.assertEqual(turns_to_throw(b, 1, "baiter"), 0)            # free, and can afford it
+        azu.energy = max(c.energy for c in azu.charged)   # both moves affordable, so a bait is credible
+        self.assertEqual(turns_to_throw(b, 1, "baiter"), 0)            # free, and baits now
         b.sides[1].busy_until, b.sides[1].fast_due = 2, 1               # mid Bubble: free on turn 2
         self.assertEqual(turns_to_throw(b, 1, "baiter"), 2)
         azu.energy = 0
@@ -296,7 +295,7 @@ class PlannerTests(unittest.TestCase):
         from mango_pomdp.planner import _Catcher
         b = Battle([[mon("medicham"), mon("registeel")], [mon("azumarill", charged=["ICE_BEAM", "HYDRO_PUMP"])]],
                    seed=0)
-        b.sides[1].mon.energy = 55   # Ice Beam, which a baiter throws now while we have shields
+        b.sides[1].mon.energy = 75   # Hydro Pump's cost, so a baiter baits with Ice Beam now while we have shields
         catcher = _Catcher(Heuristic("baiter", eps=0), b, 0, "baiter")
         self.assertEqual(catcher.act(b.view(0)), SWITCH(1))
         b.sides[1].busy_until, b.sides[1].fast_due = 1, 0   # mid Bubble: throws next turn
@@ -485,6 +484,43 @@ class FormTests(unittest.TestCase):
                 self.assertEqual(kinds[0], (0, "charged"))
                 self.assertNotIn((1, "fast"), kinds)
                 self.assertEqual((me.hp, foe.hp), (2, 0))
+
+    def test_every_charged_move_takes_10_seconds_off_both_switch_timers(self):
+        from mango_pomdp.battle import CHARGED_SWITCH_TURNS
+        from mango_pomdp.belief import EnergyCounter
+        for shield in (False, True):
+            team = lambda: [mega_mon("medicham", "COUNTER", "ICE_PUNCH", "PSYCHIC"),   # noqa: E731
+                            mega_mon("azumarill", "BUBBLE", "ICE_BEAM", "PLAY_ROUGH")]
+            b = Battle([team(), team()], seed=0)
+            b.sides[0].mon.energy = 100
+            mine, theirs = EnergyCounter(), EnergyCounter()   # side 0's count of side 1, and side 1's of side 0
+            b.step([Scripted([SWITCH(1)]), Scripted([SWITCH(1)])])   # both switch: 45 s timers
+            self.assertEqual([x.switch_timer for x in b.sides], [SWITCH_TURNS - 1] * 2)
+            b.sides[0].mon.energy = 100
+            b.step([Scripted([CHARGED(0)]), Scripted(shields=shield)])
+            self.assertEqual([x.switch_timer for x in b.sides], [SWITCH_TURNS - 2 - CHARGED_SWITCH_TURNS] * 2)
+            for e in b.log:   # what each side counts of the other's timer agrees
+                (mine.observe if e.side == 1 else mine.own)(e)
+                (theirs.observe if e.side == 0 else theirs.own)(e)
+            self.assertEqual(max(0, mine.switch_ready - b.turn), b.sides[1].switch_timer)
+            self.assertEqual(max(0, theirs.switch_ready - b.turn), b.sides[0].switch_timer)
+
+    def test_the_baiter_baits_only_when_the_bait_is_credible(self):
+        from mango_pomdp.policies import ThrowContext, preferred_throw
+        marowak = mega_mon("marowak", "MUD_SLAP", "BONE_CLUB", "ROCK_SLIDE")
+        jumpluff, melmetal = mega.species["jumpluff"], mega.species["melmetal"]
+
+        def throw(energy, target, shields=1, hp=None):
+            ctx = ThrowContext(marowak.species, marowak.charged, energy, 0, target,
+                               target.hp if hp is None else hp, 0, shields)
+            i = preferred_throw("baiter", ctx)
+            return None if i is None else marowak.charged[i].name
+
+        self.assertIsNone(throw(40, jumpluff))   # Bone Club does 8: no bait while Rock Slide is out of reach
+        self.assertEqual(throw(50, jumpluff), "Bone Club")   # now it could be Rock Slide
+        self.assertEqual(throw(40, jumpluff, hp=5), "Bone Club")   # it would knock them out
+        self.assertEqual(throw(40, melmetal), "Bone Club")   # super effective: the best move anyway
+        self.assertEqual(throw(50, jumpluff, shields=0), "Rock Slide")   # no shields: the bigger hit
 
     def test_shielding_keeps_cramorants_catch(self):
         cramorant = mega_mon("cramorant", "PECK", "DIVE", "FLY")

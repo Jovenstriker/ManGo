@@ -23,6 +23,9 @@ Each turn:
      by the first charged move doesn't throw its own.
   5. Faints: both sides stop attacking, the fainted side picks a replacement (no switch timer).
 
+The switch timer runs down a turn at a time, and every charged move, shielded or not, takes 10
+more seconds off both players' timers (the game's clock keeps running through the charged move).
+
 Form changes, as PvPoke implements them (Battle.js), for species whose data has an "ability":
   disguise       Mimikyu: the first charged move it takes without shielding deals 1 damage. It's
                  then Busted, with −1 defense that a switch doesn't clear.
@@ -54,6 +57,7 @@ if TYPE_CHECKING:
 
 TIME_LIMIT_TURNS = 480     # 4 minutes
 SWITCH_TURNS = 90          # 45 seconds (PvPoke Player.switchTime)
+CHARGED_SWITCH_TURNS = 20  # 10 seconds: every charged move takes that off both switch timers, shielded or not
 SHIELDS = 2
 
 FAST = ("fast", 0)
@@ -355,6 +359,7 @@ class Battle:
         for x in self.sides:   # every cooldown resets: both act again next turn
             x.busy_until = t + 1
             x.fast_due = -1
+            x.switch_timer = max(0, x.switch_timer - CHARGED_SWITCH_TURNS)
         return True
 
     def handle_faints(self, controllers: list[Controller]) -> None:

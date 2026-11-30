@@ -30,7 +30,7 @@ import random
 from collections import Counter
 from dataclasses import dataclass
 
-from .battle import SWITCH_TURNS, Battle, Event, Mon, Side, View
+from .battle import CHARGED_SWITCH_TURNS, SWITCH_TURNS, Battle, Event, Mon, Side, View
 from .gamedata import MAX_ENERGY, GameData, Move
 from .opponent_model import allowed_throws, cheap_big, default_model
 from .policies import STYLES, ShieldContext, ThrowContext, shield_prob, throw_probs
@@ -53,6 +53,12 @@ class EnergyCounter:
             self.energy[e.species] = min(MAX_ENERGY, self.energy.get(e.species, 0) + e.move.energy_gain)
         elif e.kind == "charged":
             self.energy[e.species] = max(0, self.energy.get(e.species, 0) - e.move.energy)
+            self.switch_ready -= CHARGED_SWITCH_TURNS
+
+    def own(self, e: Event) -> None:
+        """One of your own events: a charged move of yours takes 10 s off their switch timer too."""
+        if e.kind == "charged":
+            self.switch_ready -= CHARGED_SWITCH_TURNS
 
 
 @dataclass(slots=True)
@@ -94,6 +100,7 @@ class Belief:
             if e.side != self.me:
                 self._foe_event(e)
             elif e.kind == "charged":
+                self.counter.own(e)
                 if e.info["target_shields"] > 0:
                     self._foe_shield_decision(e)
                     self.shielded_last = e.info["shielded"]

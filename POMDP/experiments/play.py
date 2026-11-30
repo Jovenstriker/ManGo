@@ -58,6 +58,8 @@ class Human:
         for e in events:
             if e.side != self.side:
                 self.counter.observe(e)
+            else:
+                self.counter.own(e)
             self.pending.append(e)
             if e.kind in ("charged", "faint", "enter") and e.turn > 0:
                 self.auto = False   # something happened: stop auto fast moving

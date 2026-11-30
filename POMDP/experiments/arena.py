@@ -467,6 +467,8 @@ class Game:
         for e in events:
             if e.side == 1:
                 self.counter.observe(e)
+            else:
+                self.counter.own(e)
             line = self._line(e)
             if line:
                 lines.append(line)

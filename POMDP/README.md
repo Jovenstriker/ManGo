@@ -50,8 +50,9 @@ before each throw, which move to throw, and which hits to shield.
 
 The results below were computed before the 2026-11-30 fix to the order of fast and charged moves,
 and haven't been rerun. The fix only changes a battle when a throw meets a fast move that would
-knock out its user, or a throw knocks out a Pokémon whose fast move was still going. Arena battles
-saved before it don't replay the same, so they're left out of `opponent_model --arena`.
+knock out its user, or a throw knocks out a Pokémon whose fast move was still going. The same goes
+for the change to the switch timer (every charged move takes 10 s off both) and to the baiter
+(credible baits only). Arena battles saved under earlier rules are left out of `opponent_model --arena`.
 
 **The game.** With energy counted (ManGo's job), nothing is hidden in a 1v1. But both players
 choose each turn's action at the same time, which makes it a finite zero-sum stochastic game.

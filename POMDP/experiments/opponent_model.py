@@ -252,8 +252,8 @@ def main():
         records = [r for r in load_battles() if r.get("format", FORMAT) == FORMAT]
         old = [r for r in records if r.get("rules", 1) != RULES]
         if old:
-            print(f"Leaving out {len(old)} arena battles played under the earlier move order "
-                  "(they don't replay the same).")
+            print(f"Leaving out {len(old)} arena battles played under earlier battle rules "
+                  "(the move order, or the switch timer, was different).")
         records = [r for r in records if r.get("rules", 1) == RULES]
         sides = {"you": (0,), "bot": (1,), "both": (0, 1)}[args.arena_side]
         more = arena_cases(gd, records, sides)

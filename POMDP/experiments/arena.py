@@ -56,9 +56,11 @@ from experiments.top_teams import FORMAT, label, rotate, short, team_index
 PAGE = Path(__file__).with_name("arena.html")
 LOG = Path(__file__).resolve().parents[1] / "data" / "local" / "arena" / "games.jsonl"
 BATTLES = LOG.parent / "battles"   # one JSON file per finished battle, replayable
-# The battle rules a saved battle was played under. 2 (2026-11-30): a charged move goes before fast
-# moves in progress, which land right after it; 1: they landed first. Replays need the same rules.
-RULES = 2
+# The battle rules a saved battle was played under; replays and training need the same rules.
+#   3 (2026-11-30): every charged move also takes 10 s off both switch timers
+#   2 (2026-11-30): a charged move goes before fast moves in progress, which land right after it
+#   1: fast moves in progress landed first
+RULES = 3
 TURN_SECONDS = 0.5
 CHARGE_PAUSE = 1.5    # seconds the game stops for a charged move (the minigame and animation, roughly)
 FAINT_PAUSE = 1.0
@@ -135,8 +137,8 @@ def replay(gd, record: dict, hook=None) -> Battle:
     A forfeited battle is played up to the last turn that finished before the forfeit. A battle
     saved under other rules (RULES) can't be replayed exactly, so it's refused."""
     if record.get("rules", 1) != RULES:
-        raise ValueError(f"{record.get('id', 'that battle')} was played under the earlier move order and "
-                         "doesn't replay the same")
+        raise ValueError(f"{record.get('id', 'that battle')} was played under earlier battle rules "
+                         f"({record.get('rules', 1)}, now {RULES}) and doesn't replay the same")
     teams = [[(sid, fast, tuple(charged)) for sid, fast, charged in team] for team in record["teams"]]
     b = Battle([build_team(gd, teams[0]), build_team(gd, teams[1])], seed=record["seed"])
     players = [_Scripted(s, record["decisions"], hook) for s in (0, 1)]

@@ -459,9 +459,32 @@ class FormTests(unittest.TestCase):
             gulp = [e for e in b.log if e.kind == "gulp"]
             self.assertEqual(len(gulp), 1)
             self.assertEqual(gulp[0].info["damage"], int(0.15 * melmetal.max_hp) + 1)
-            self.assertEqual(gulp[0].info["target_hp"] - melmetal.hp, gulp[0].info["damage"])
+            # Cramorant's Peck, started the turn Melmetal threw, lands right after the throw and the spit.
+            after = b.log[b.log.index(gulp[0]) + 1:]
+            peck = [e for e in after if e.kind == "fast" and e.side == 0]
+            self.assertEqual(len(peck), 1)
+            self.assertEqual(gulp[0].info["target_hp"] - melmetal.hp, gulp[0].info["damage"] + peck[0].info["damage"])
             self.assertEqual((melmetal.atk_stage, melmetal.def_stage), stages)
             self.assertEqual(cramorant.form, "")
+
+    def test_a_charged_move_goes_before_the_fast_move_that_would_knock_its_user_out(self):
+        # Low on HP with energy for a throw, against a fast move that would finish it: the throw
+        # goes first, then the fast move lands right after it, unless the throw knocked its user out.
+        for their_hp, survives in ((200, True), (1, False)):
+            me = mega_mon("mimikyu", "SHADOW_CLAW", "SHADOW_SNEAK", "PLAY_ROUGH")
+            foe = mega_mon("blaziken", "EMBER", "AURA_SPHERE", "BLAST_BURN")
+            me.hp, me.energy, foe.hp = 2, 100, their_hp
+            b = Battle([[me], [foe]], seed=0, shields=0)
+            b.step([Scripted([CHARGED(0)]), Scripted()])   # they start Ember the turn I throw
+            kinds = [(e.side, e.kind) for e in b.log if e.turn == 0 and e.kind != "enter"]
+            if survives:   # Shadow Sneak lands, then their Ember: it still knocks me out
+                self.assertEqual(kinds[:2], [(0, "charged"), (1, "fast")])
+                self.assertEqual(me.hp, 0)
+                self.assertLess(foe.hp, 200)
+            else:          # Shadow Sneak knocks them out, which cancels their Ember
+                self.assertEqual(kinds[0], (0, "charged"))
+                self.assertNotIn((1, "fast"), kinds)
+                self.assertEqual((me.hp, foe.hp), (2, 0))
 
     def test_shielding_keeps_cramorants_catch(self):
         cramorant = mega_mon("cramorant", "PECK", "DIVE", "FLY")
@@ -660,6 +683,8 @@ class ArenaTests(unittest.TestCase):
             if r[1] == "switch":
                 self.assertEqual(len(r[2]), len(SWITCH_F))
         self.assertTrue(arena_cases(mega, [rec], sides=(0,)))   # yours
+        with self.assertRaises(ValueError):   # saved under the earlier move order: refused
+            replay(mega, {**rec, "rules": 1})
 
     def test_you_can_pick_your_own_moves_from_the_movepool(self):
         from experiments.arena import custom_spec, movepool

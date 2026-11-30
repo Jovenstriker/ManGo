@@ -56,6 +56,9 @@ from experiments.top_teams import FORMAT, label, rotate, short, team_index
 PAGE = Path(__file__).with_name("arena.html")
 LOG = Path(__file__).resolve().parents[1] / "data" / "local" / "arena" / "games.jsonl"
 BATTLES = LOG.parent / "battles"   # one JSON file per finished battle, replayable
+# The battle rules a saved battle was played under. 2 (2026-11-30): a charged move goes before fast
+# moves in progress, which land right after it; 1: they landed first. Replays need the same rules.
+RULES = 2
 TURN_SECONDS = 0.5
 CHARGE_PAUSE = 1.5    # seconds the game stops for a charged move (the minigame and animation, roughly)
 FAINT_PAUSE = 1.0
@@ -129,7 +132,11 @@ def replay(gd, record: dict, hook=None) -> Battle:
     """The battle in an arena record, played again from its seed and both sides' decisions. The
     engine is deterministic given those, so it comes out the same. `hook(kind, battle, side,
     choice[, move])` is called just before each decision takes effect, with the battle as it was.
-    A forfeited battle is played up to the last turn that finished before the forfeit."""
+    A forfeited battle is played up to the last turn that finished before the forfeit. A battle
+    saved under other rules (RULES) can't be replayed exactly, so it's refused."""
+    if record.get("rules", 1) != RULES:
+        raise ValueError(f"{record.get('id', 'that battle')} was played under the earlier move order and "
+                         "doesn't replay the same")
     teams = [[(sid, fast, tuple(charged)) for sid, fast, charged in team] for team in record["teams"]]
     b = Battle([build_team(gd, teams[0]), build_team(gd, teams[1])], seed=record["seed"])
     players = [_Scripted(s, record["decisions"], hook) for s in (0, 1)]
@@ -355,7 +362,8 @@ class Game:
         if self.battles_dir:
             self.battles_dir.mkdir(parents=True, exist_ok=True)
             saved = self.battles_dir / f"{stamp}-{self.seed}.json"
-            record = {"version": 1, "format": FORMAT, "time": stamp, "you": self.you_label, "lead": self.lead,
+            record = {"version": 1, "rules": RULES, "format": FORMAT, "time": stamp, "you": self.you_label,
+                      "lead": self.lead,
                       "them": label(gd, self.theirs), "opponent": self.opponent, "mode": self.mode,
                       "rollouts": self.rollouts, "teams": [[list(m) for m in self.ours],
                                                            [list(m) for m in gd.teams[self.theirs].spec]],

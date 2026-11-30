@@ -10,8 +10,9 @@ The rules are PvPoke's guide to fast move registration (see battle.py). Two of t
 state space:
   • a fast move registers on its last turn, so between charged moves each side's fast moves
     follow a fixed rhythm set by its duration;
-  • a charged move interrupts every fast move in progress (they register on the spot) and resets
-    both cooldowns, so after every charged move both sides start the rhythm over together.
+  • a charged move goes first and interrupts every fast move in progress (each lands right after
+    it, unless it knocked its user out) and resets both cooldowns, so after every charged move
+    both sides start the rhythm over together.
 So a battle state is just HP, energy, shields and buff stages for both sides, plus the turn's place
 in the rhythm: turns since the last charged move, mod lcm(fast move durations). On turn k a side
 can act iff k is a multiple of its duration.
@@ -197,9 +198,9 @@ class Duel:
                 out.append([FAST_ACTION] + [i for i, c in enumerate(self.f[x].charged) if s[E + x] >= c.energy])
         return out[0], out[1]
 
-    def hit(self, st, x: int, i: int, rest: list, shield: bool) -> float:
-        """Side x's charged move i landing on st (energy already paid, fast moves already registered),
-        shielded or not, then whatever charged moves are still queued this turn."""
+    def hit(self, st, x: int, i: int, rest: list, shield: bool, floating=()) -> float:
+        """Side x's charged move i landing on st (energy already paid), shielded or not, then whatever
+        charged moves are still queued this turn, then the `floating` sides' fast moves in progress."""
         o = 1 - x
         move = self.f[x].charged[i]
         b = list(st)
@@ -208,15 +209,15 @@ class Duel:
         b[HP + o] = max(0, b[HP + o] - (1 if shield else self._damage(x, move, b[ATK + x], b[DEF + o])))
         p = move.buff_chance
         if p <= 0:
-            return self._charges(b, rest, ())
+            return self._charges(b, rest, floating)
         buffed = list(b)
         buffed[ATK + x] = _clamp(buffed[ATK + x] + move.buff_self[0])
         buffed[DEF + x] = _clamp(buffed[DEF + x] + move.buff_self[1])
         buffed[ATK + o] = _clamp(buffed[ATK + o] + move.buff_opponent[0])
         buffed[DEF + o] = _clamp(buffed[DEF + o] + move.buff_opponent[1])
         if p >= 1:
-            return self._charges(buffed, rest, ())
-        return p * self._charges(buffed, rest, ()) + (1 - p) * self._charges(b, rest, ())
+            return self._charges(buffed, rest, floating)
+        return p * self._charges(buffed, rest, floating) + (1 - p) * self._charges(b, rest, floating)
 
     # One rhythm cycle: turns k .. period − 1 ---------------------------------------------------
 
@@ -269,14 +270,9 @@ class Duel:
     def _resolve(self, s, k: int, a0, a1) -> float:
         st = list(s)
         acts = (a0, a1)
-        floating = []
-        for x in (0, 1):
-            if not _quiet(acts[x]):
-                continue          # throwing: no fast move in progress
-            if k % self.n[x] == self.n[x] - 1:
-                self._register(st, x)    # due this turn anyway
-            else:
-                floating.append(x)       # interrupted by the charged move
+        # A side not throwing has a fast move going (started now, or earlier, or registering now):
+        # it lands right after the charged moves.
+        floating = [x for x in (0, 1) if _quiet(acts[x])]
         queue = [(x, acts[x]) for x in (0, 1) if not _quiet(acts[x])]
         if len(queue) == 2:
             atk = [self.f[x].species.atk * stage_multiplier(st[ATK + x]) for x in (0, 1)]
@@ -288,6 +284,11 @@ class Duel:
 
     def _charges(self, st, queue: list, floating) -> float:
         if not queue:
+            if floating:
+                st = list(st)
+                for y in floating:
+                    if st[HP + y] > 0:   # a charged move that knocked it out cancels its fast move
+                        self._register(st, y)
             if st[HP] <= 0 or st[HP + 1] <= 0:
                 return self._terminal(st)
             return self.value(tuple(st))   # cooldowns reset: the rhythm starts over
@@ -296,14 +297,10 @@ class Duel:
         if st[HP + x] <= 0 or st[HP + o] <= 0:
             return self._charges(st, rest, floating)
         st = list(st)
-        for y in floating:
-            self._register(st, y)
-        if st[HP + x] <= 0 or st[HP + o] <= 0:
-            return self._charges(st, rest, ())
         st[E + x] -= self.f[x].charged[i].energy
         if st[SH + o] == 0:
-            return self.hit(st, x, i, rest, False)
-        no, yes = self.hit(st, x, i, rest, False), self.hit(st, x, i, rest, True)
+            return self.hit(st, x, i, rest, False, floating)
+        no, yes = self.hit(st, x, i, rest, False, floating), self.hit(st, x, i, rest, True, floating)
         # The defender picks; on a tie it keeps the shield.
         if o == 0:
             return yes if yes > no else no
@@ -380,7 +377,7 @@ def _library() -> ctypes.CDLL | None:
         lib.duel_size.restype = ctypes.c_long
         lib.duel_size.argtypes = [ctypes.c_void_p]
         for name, extra in (("duel_value", [ctypes.c_int]), ("duel_continue", [ctypes.c_int]),
-                            ("duel_resolve", [ctypes.c_int] * 3), ("duel_hit", [ctypes.c_int] * 5)):
+                            ("duel_resolve", [ctypes.c_int] * 3), ("duel_hit", [ctypes.c_int] * 7)):
             fn = getattr(lib, name)
             fn.restype = ctypes.c_double
             fn.argtypes = [ctypes.c_void_p, state] + extra
@@ -435,9 +432,10 @@ class CDuel(Duel):
         code = lambda a: -2 if a is None else a   # noqa: E731
         return self._lib.duel_resolve(self._h, (ctypes.c_int * 10)(*s), k, code(a0), code(a1))
 
-    def hit(self, st, x: int, i: int, rest: list, shield: bool) -> float:
+    def hit(self, st, x: int, i: int, rest: list, shield: bool, floating=()) -> float:
         rx, ri = rest[0] if rest else (-1, 0)
-        return self._lib.duel_hit(self._h, (ctypes.c_int * 10)(*st), x, i, rx, ri, int(shield))
+        fl = list(floating) + [-1, -1]
+        return self._lib.duel_hit(self._h, (ctypes.c_int * 10)(*st), x, i, rx, ri, int(shield), fl[0], fl[1])
 
 
 def make_duel(a: Fighter, b: Fighter, margin_weight: float = 0.1) -> Duel:
@@ -505,7 +503,9 @@ class DuelPlayer:
         if self.queued and self.queued[0] == view.turn and view.mon.energy == self.queued[2]:
             rest = [(self.side, self.queued[1])]           # my own throw this turn hasn't gone yet
         i = next(k for k, c in enumerate(self.duel.f[foe].charged) if c.id == move.id)
-        no, yes = self.duel.hit(st, foe, i, rest, False), self.duel.hit(st, foe, i, rest, True)
+        # My fast move in progress, if any, lands right after their charged move.
+        floating = [self.side] if view.me.fast_due >= view.turn else []
+        no, yes = (self.duel.hit(st, foe, i, rest, False, floating), self.duel.hit(st, foe, i, rest, True, floating))
         self.shield_calls.append((view.turn, move.id, no, yes))
         return yes > no if self.side == 0 else yes < no
 

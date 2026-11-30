@@ -179,7 +179,7 @@ static double terminal(const Duel *d, const int *st) {
 
 static double charges(Duel *d, const int *in, Queue q, const int *floating, int nf);
 
-static double hit(Duel *d, const int *st, int x, int i, Queue rest, int shield) {
+static double hit(Duel *d, const int *st, int x, int i, Queue rest, int shield, const int *floating, int nf) {
     int o = 1 - x;
     const SideSpec *sp = &d->s[x];
     int b[NF], bf[NF];
@@ -188,19 +188,26 @@ static double hit(Duel *d, const int *st, int x, int i, Queue rest, int shield) 
     b[HP + o] -= shield ? 1 : sp->dmg[i][(b[ATK + x] + 4) * 9 + b[DEF + o] + 4];
     if (b[HP + o] < 0) b[HP + o] = 0;
     double p = sp->buff_chance[i];
-    if (p <= 0) return charges(d, b, rest, NULL, 0);
+    if (p <= 0) return charges(d, b, rest, floating, nf);
     memcpy(bf, b, sizeof bf);
     bf[ATK + x] = clamp(bf[ATK + x] + sp->buff_self[i][0]);
     bf[DEF + x] = clamp(bf[DEF + x] + sp->buff_self[i][1]);
     bf[ATK + o] = clamp(bf[ATK + o] + sp->buff_opp[i][0]);
     bf[DEF + o] = clamp(bf[DEF + o] + sp->buff_opp[i][1]);
-    if (p >= 1) return charges(d, bf, rest, NULL, 0);
-    double with = charges(d, bf, rest, NULL, 0);
-    return p * with + (1 - p) * charges(d, b, rest, NULL, 0);
+    if (p >= 1) return charges(d, bf, rest, floating, nf);
+    double with = charges(d, bf, rest, floating, nf);
+    return p * with + (1 - p) * charges(d, b, rest, floating, nf);
 }
 
 static double charges(Duel *d, const int *in, Queue q, const int *floating, int nf) {
     if (q.n == 0) {
+        if (nf) {   /* fast moves still going land now; a charged move that knocked one's user out cancels it */
+            int st[NF];
+            memcpy(st, in, sizeof st);
+            for (int t = 0; t < nf; t++) if (st[HP + floating[t]] > 0) reg(d, st, floating[t]);
+            if (st[HP] <= 0 || st[HP + 1] <= 0) return terminal(d, st);
+            return value(d, st, 0);
+        }
         if (in[HP] <= 0 || in[HP + 1] <= 0) return terminal(d, in);
         return value(d, in, 0);
     }
@@ -209,12 +216,10 @@ static double charges(Duel *d, const int *in, Queue q, const int *floating, int 
     if (in[HP + x] <= 0 || in[HP + o] <= 0) return charges(d, in, rest, floating, nf);
     int st[NF];
     memcpy(st, in, sizeof st);
-    for (int t = 0; t < nf; t++) reg(d, st, floating[t]);
-    if (st[HP + x] <= 0 || st[HP + o] <= 0) return charges(d, st, rest, NULL, 0);
     st[E + x] -= d->s[x].cost[i];
-    if (st[SH + o] == 0) return hit(d, st, x, i, rest, 0);
-    double no = hit(d, st, x, i, rest, 0);
-    double yes = hit(d, st, x, i, rest, 1);
+    if (st[SH + o] == 0) return hit(d, st, x, i, rest, 0, floating, nf);
+    double no = hit(d, st, x, i, rest, 0, floating, nf);
+    double yes = hit(d, st, x, i, rest, 1, floating, nf);
     if (o == 0) return yes > no ? yes : no;
     return yes < no ? yes : no;
 }
@@ -222,12 +227,8 @@ static double charges(Duel *d, const int *in, Queue q, const int *floating, int 
 static double resolve(Duel *d, const int *s, int k, int a0, int a1) {
     int st[NF], acts[2] = {a0, a1}, floating[2], nf = 0;
     memcpy(st, s, sizeof st);
-    for (int x = 0; x < 2; x++) {
-        if (!quiet(acts[x])) continue;
-        int n = d->s[x].fast_turns;
-        if (k % n == n - 1) reg(d, st, x);
-        else floating[nf++] = x;
-    }
+    for (int x = 0; x < 2; x++)   /* a side not throwing has a fast move going: it lands after */
+        if (quiet(acts[x])) floating[nf++] = x;
     Queue q = {0, {0, 0}, {0, 0}};
     for (int x = 0; x < 2; x++) if (!quiet(acts[x])) { q.x[q.n] = x; q.i[q.n] = acts[x]; q.n++; }
     if (q.n == 2) {
@@ -330,7 +331,10 @@ double duel_continue(void *h, const int *s, int k) {
 
 double duel_resolve(void *h, const int *s, int k, int a0, int a1) { return resolve(h, s, k, a0, a1); }
 
-double duel_hit(void *h, const int *st, int x, int i, int rest_x, int rest_i, int shield) {
+double duel_hit(void *h, const int *st, int x, int i, int rest_x, int rest_i, int shield, int float0, int float1) {
     Queue rest = {rest_x >= 0, {rest_x, 0}, {rest_i, 0}};
-    return hit(h, st, x, i, rest, shield);
+    int floating[2], nf = 0;
+    if (float0 >= 0) floating[nf++] = float0;
+    if (float1 >= 0) floating[nf++] = float1;
+    return hit(h, st, x, i, rest, shield, floating, nf);
 }

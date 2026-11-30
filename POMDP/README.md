@@ -38,12 +38,20 @@ before each throw, which move to throw, and which hits to shield.
 
 - A fast move's damage and energy register on its last turn, duration − 1 turns after it's
   used. A 1-turn move registers on the turn it's used.
-- A charged move interrupts every fast move in progress. Each one registers on the spot,
-  including one the opponent starts that same turn (a "sneak"). Then both cooldowns reset, so
-  both Pokémon act again on the next turn. Interrupting a long fast move early grants its user
-  "free" turns; throwing on the turn it registers grants none.
-- Charged moves thrown on the same turn go in CMP order (higher attack first). A charged move
-  fails if a fast move registering that turn knocks out its user.
+- A charged move goes first, before any fast move landing that turn. It interrupts every fast
+  move in progress, including one the opponent starts that same turn (a "sneak"): each lands
+  right after the charged move, unless the charged move knocked its user out, which cancels it.
+  This is how PvPoke's `Battle.js` does it ("floating" fast moves). Until 2026-11-30 the
+  simulator landed them first, so a fast move could knock out a Pokémon before its throw went
+  off. Then both cooldowns reset, so both Pokémon act again on the next turn. Interrupting a long
+  fast move early grants its user "free" turns; throwing on the turn it registers grants none.
+- Charged moves thrown on the same turn go in CMP order (higher attack first). A Pokémon knocked
+  out by the first one doesn't throw its own.
+
+The results below were computed before the 2026-11-30 fix to the order of fast and charged moves,
+and haven't been rerun. The fix only changes a battle when a throw meets a fast move that would
+knock out its user, or a throw knocks out a Pokémon whose fast move was still going. Arena battles
+saved before it don't replay the same, so they're left out of `opponent_model --arena`.
 
 **The game.** With energy counted (ManGo's job), nothing is hidden in a 1v1. But both players
 choose each turn's action at the same time, which makes it a finite zero-sum stochastic game.
@@ -181,8 +189,8 @@ sides.
 
 **Good timing.** The planner's default, which is also its rollout policy, is the baiter
 heuristic with two additions:
-- *Throw timing* (`policies.Timed`). A charged move registers the opponent's fast move in
-  progress on the spot and resets cooldowns, which hands them the turns they had left. So it
+- *Throw timing* (`policies.Timed`). The opponent's fast move in progress still lands, right
+  after a charged move, and cooldowns reset, which hands them the turns they had left. So it
   holds a throw until their fast move lands, fast moving meanwhile if its own move ends in
   time, and waiting otherwise.
 - *Catching.* When a big hit is coming that a bench Pokémon takes much less of, it stays free

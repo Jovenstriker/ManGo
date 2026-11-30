@@ -248,8 +248,13 @@ def main():
     print(f"Your opponents' decisions in {len({r[0] for r in data})} recorded battles: "
           + ", ".join(f"{sum(r[1] == k for r in data)} {k}" for k in KINDS) + ".")
     if args.arena:
-        from experiments.arena import BATTLES, load_battles
+        from experiments.arena import BATTLES, RULES, load_battles
         records = [r for r in load_battles() if r.get("format", FORMAT) == FORMAT]
+        old = [r for r in records if r.get("rules", 1) != RULES]
+        if old:
+            print(f"Leaving out {len(old)} arena battles played under the earlier move order "
+                  "(they don't replay the same).")
+        records = [r for r in records if r.get("rules", 1) == RULES]
         sides = {"you": (0,), "bot": (1,), "both": (0, 1)}[args.arena_side]
         more = arena_cases(gd, records, sides)
         who = {"you": "Your", "bot": "The bot's", "both": "Both sides'"}[args.arena_side]

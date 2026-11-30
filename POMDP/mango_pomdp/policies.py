@@ -198,8 +198,8 @@ class Heuristic:
 
 class Timed:
     """Wraps a policy to throw on "good timing", a heuristic (sometimes throwing at once is better,
-    and the planner weighs both). A charged move registers their fast move in progress on the
-    spot and resets cooldowns, which hands them the turns they had left. So when the base policy
+    and the planner weighs both). Their fast move in progress still lands, right after a charged
+    move, and cooldowns reset, which hands them the turns they had left. So when the base policy
     would throw while their fast move is still going, this fast moves instead if its own fast move
     ends by the time theirs lands, or else waits, and throws on the turn theirs lands."""
 

@@ -13,12 +13,14 @@ Each turn:
      predicting the throw from their counted energy.
   3. Fast moves register on their last turn (duration − 1 turns after they're used): damage to
      the opponent, energy to the user. A 1-turn move registers the turn it's used.
-  4. Charged moves resolve in CMP order (higher attack first). A charged move interrupts every
-     fast move in progress: each registers on the spot, including one the opponent starts this
-     same turn (the sneak ManGo counts). Then every cooldown resets, so both Pokémon act again
-     next turn; interrupting a long fast move early grants its user "free" turns, and throwing on
-     the turn it registers grants none. A charged move fails if a fast move registering that turn
-     knocks out its user, and a Pokémon knocked out by the first charged move doesn't throw its own.
+  4. Charged moves go first, before any fast move landing that turn, in CMP order (higher attack
+     first). A charged move interrupts every fast move in progress, including one the opponent
+     starts this same turn (the sneak ManGo counts), or one registering this turn: each lands
+     right after the charged move, damage and energy, unless the charged move knocked its user
+     out, which cancels it ("floating" fast moves in PvPoke's Battle.js). Then every cooldown
+     resets, so both Pokémon act again next turn; interrupting a long fast move early grants its
+     user "free" turns, and throwing on the turn it registers grants none. A Pokémon knocked out
+     by the first charged move doesn't throw its own.
   5. Faints: both sides stop attacking, the fainted side picks a replacement (no switch timer).
 
 Form changes, as PvPoke implements them (Battle.js), for species whose data has an "ability":
@@ -278,10 +280,6 @@ class Battle:
                 side.fast_due = t + side.mon.fast.turns - 1
                 side.busy_until = t + side.mon.fast.turns
 
-        for s in (0, 1):
-            if self.sides[s].fast_due == t:
-                self._land_fast(s)
-
         if len(queued) == 2:
             a0, a1 = (self._attack_stat(s) for s in (0, 1))
             if a1 > a0 or (a1 == a0 and self.rng.random() < 0.5):
@@ -292,6 +290,10 @@ class Battle:
             if mon.hp <= 0 or self.sides[1 - s].mon.hp <= 0:
                 continue
             charged_used |= self.land_charged(s, mon.charged[i], controllers)
+        # Fast moves registering this turn. After a charged move they've already landed, right after it.
+        for s in (0, 1):
+            if self.sides[s].fast_due == t:
+                self._land_fast(s)
 
         self.handle_faints(controllers)
         self.end_turn(charged_used)
@@ -301,13 +303,13 @@ class Battle:
     def land_charged(self, s: int, move: Move, controllers: list[Controller], shield: bool | None = None) -> bool:
         """Throws `move` for side s. `shield` forces the defender's choice instead of asking it."""
         t = self.turn
-        for x in (0, 1):
-            if self.sides[x].fast_due > t:
-                self._land_fast(x)
         side, foe = self.sides[s], self.sides[1 - s]
         mon, target = side.mon, foe.mon
         if mon.hp <= 0 or target.hp <= 0 or mon.energy < move.energy:
             return False
+        # Fast moves still going (started this turn, or registering this turn, too) land right
+        # after this charged move, unless it knocks their user out.
+        floating = [x for x in (0, 1) if self.sides[x].fast_due >= t]
         mon.energy -= move.energy
         self.last_charged = t
         full = damage(move, mon.species, target.species, mon.atk_stage, target.def_stage)
@@ -341,15 +343,18 @@ class Battle:
         side.last_shielded = shield
         if shields_before > 0:
             foe.shielded_last = shield
-        for x in self.sides:   # every cooldown resets: both act again next turn
-            x.busy_until = t + 1
-            x.fast_due = -1
         self._event(s, "charged", mon.species.id, shown, {
             "shielded": shield, "damage": dealt, "full_damage": full, "disguise": disguise,
             "target": target.species.id, "target_hp": hp_before, "target_shields": shields_before,
             "target_form": target_form, "attacker_hp": mon.hp, "type": move.type})
         if not shield and target_form in GULP_MISSILE:
             self._gulp(1 - s)
+        for x in floating:
+            if self.sides[x].mon.hp > 0:
+                self._land_fast(x)
+        for x in self.sides:   # every cooldown resets: both act again next turn
+            x.busy_until = t + 1
+            x.fast_due = -1
         return True
 
     def handle_faints(self, controllers: list[Controller]) -> None:

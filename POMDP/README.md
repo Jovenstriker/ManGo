@@ -134,6 +134,11 @@ while you have a shield, it throws its cheaper move if its bigger one is afforda
 energy, you can't tell which is coming), or the cheaper one is a threat on its own (it would knock
 you out, or do 40% of your HP). Otherwise it keeps fast moving toward the bigger one. Until
 2026-11-30 it baited whenever it could, even with a cheap move that barely scratched you.
+Planner against planner, the rule makes no measurable difference: with credible baits as its own
+policy it scores 0.505 ± 0.029 against the old rule, over 150 pairs of listed Mega Great League
+teams from both sides. That's expected, since in the simulator the defending controller is told
+which move is coming, so no bot falls for a bait. It's against people counting energy, who
+don't know the move, that a bait that can't be the big move just wastes energy.
 
 `belief.py` combines these into a particle filter (200 particles). Each particle is one full
 hypothesis: three species, their movesets, and a style.

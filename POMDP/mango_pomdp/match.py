@@ -10,7 +10,8 @@ from .team_prior import TeamListPrior, TeamPrior, TeamSpec, build_team
 
 PLAYERS = ("random", *STYLES, "planner", "planner-flat", "planner-1style", "planner-list", "oracle",
            "planner-learned", "planner-list-learned", "planner-mixed", "planner-list-mixed",
-           "pomcp", "pomcp-mixed", "pomcp-list-mixed", "planner-mirror", "planner-list-mirror")
+           "pomcp", "pomcp-mixed", "pomcp-list-mixed", "planner-mirror", "planner-list-mirror",
+           "equilibrium", "equilibrium-list")
 
 
 POMCP_SETTINGS = {"depth": int, "c": float, "lean": float, "fpu": float}
@@ -41,9 +42,10 @@ def valid_player(name: str) -> bool:
 
 def make_player(name: str, gd: GameData, prior: TeamPrior, seed: int,
                 truth: TeamSpec | None = None, truth_style: str | None = None, rollouts: int = 12,
-                teams: list[TopTeam] | None = None):
+                teams: list[TopTeam] | None = None, listed_share: float = 1.0):
     """`truth` and `truth_style` (the opponent's real team and style) are only read by "oracle".
-    `teams` is the list of teams "planner-list" knows the opponent picks from.
+    `teams` is the list of teams "planner-list" knows the opponent picks from, and `listed_share`
+    the chance their team is on it at all (team_prior.TeamListPrior).
 
     A planner's name can end in "@start", "@zero-turn", "@catch" or "@any" for when it considers
     switching (planner.SWITCH_AT); the default is any: every legal action, every free turn.
@@ -75,20 +77,27 @@ def make_player(name: str, gd: GameData, prior: TeamPrior, seed: int,
     if name == "planner-learned":   # rollouts against the opponent model fitted on your recordings
         return Planner(gd, prior, rollouts=rollouts, styles=("learned",), seed=seed, name=name, **kw)
     if name == "planner-list-learned":
-        return Planner(gd, TeamListPrior(gd, teams, fallback=prior), rollouts=rollouts, styles=("learned",),
+        return Planner(gd, TeamListPrior(gd, teams, fallback=prior, listed_share=listed_share), rollouts=rollouts, styles=("learned",),
                        seed=seed, name=name, **kw)
     if name == "planner-mixed":    # the four styles and the learned opponent, weighed by the belief
         return Planner(gd, prior, rollouts=rollouts, styles=STYLES + ("learned",), seed=seed, name=name, **kw)
     if name == "planner-list-mixed":
-        return Planner(gd, TeamListPrior(gd, teams, fallback=prior), rollouts=rollouts,
+        return Planner(gd, TeamListPrior(gd, teams, fallback=prior, listed_share=listed_share), rollouts=rollouts,
                        styles=STYLES + ("learned",), seed=seed, name=name, **kw)
     if name == "planner-list":
-        return Planner(gd, TeamListPrior(gd, teams, fallback=prior), rollouts=rollouts, seed=seed, name=name, **kw)
+        return Planner(gd, TeamListPrior(gd, teams, fallback=prior, listed_share=listed_share), rollouts=rollouts, seed=seed, name=name, **kw)
+    # Each decision played as a game against an opponent who plays their best (equilibrium.py).
+    if name == "equilibrium":
+        from .equilibrium import Equilibrium
+        return Equilibrium(gd, prior, rollouts=rollouts, seed=seed, name=name, **kw)
+    if name == "equilibrium-list":
+        from .equilibrium import Equilibrium
+        return Equilibrium(gd, TeamListPrior(gd, teams, fallback=prior, listed_share=listed_share), rollouts=rollouts, seed=seed, name=name, **kw)
     # The opponent assumed to play like the planner itself, and a 1v1 endgame played exactly.
     if name == "planner-mirror":
         return Planner(gd, prior, rollouts=rollouts, styles=("mirror",), endgame=True, seed=seed, name=name, **kw)
     if name == "planner-list-mirror":
-        return Planner(gd, TeamListPrior(gd, teams, fallback=prior), rollouts=rollouts, styles=("mirror",),
+        return Planner(gd, TeamListPrior(gd, teams, fallback=prior, listed_share=listed_share), rollouts=rollouts, styles=("mirror",),
                        endgame=True, seed=seed, name=name, **kw)
     # POMCP: the same planners with a search tree over your later decisions (pomcp.py).
     if name == "pomcp":
@@ -96,7 +105,7 @@ def make_player(name: str, gd: GameData, prior: TeamPrior, seed: int,
     if name == "pomcp-mixed":
         return POMCP(gd, prior, rollouts=rollouts, styles=STYLES + ("learned",), seed=seed, **name_kw, **kw)
     if name == "pomcp-list-mixed":
-        return POMCP(gd, TeamListPrior(gd, teams, fallback=prior), rollouts=rollouts,
+        return POMCP(gd, TeamListPrior(gd, teams, fallback=prior, listed_share=listed_share), rollouts=rollouts,
                      styles=STYLES + ("learned",), seed=seed, **name_kw, **kw)
     if name == "oracle":
         return Planner(gd, prior, rollouts=rollouts, seed=seed, oracle=(truth, truth_style), name=name, **kw)

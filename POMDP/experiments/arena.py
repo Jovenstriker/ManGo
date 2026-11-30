@@ -64,12 +64,16 @@ BATTLES = LOG.parent / "battles"   # one JSON file per finished battle, replayab
 #   1: fast moves in progress landed first
 RULES = 3
 TURN_SECONDS = 0.5
+# The chance the bots give your team being one of PvPoke's top teams: of the 63 teams in your recorded
+# battles, 1 is exactly one and 9 share two Pokémon with one. The rest of the time it's any team.
+LISTED_SHARE = 0.15
 CHARGE_PAUSE = 1.5    # seconds the game stops for a charged move (the minigame and animation, roughly)
 FAINT_PAUSE = 1.0
 COUNTDOWN = 3.0
 BLIND = ("planner-list-mixed", "pomcp-list-mixed")
 OPPONENTS = {
     "planner-list": "Rollout planner that knows PvPoke's top teams",
+    "planner-list-mirror": "Rollout planner that assumes you play like it does; 1v1 endgames played exactly",
     "planner-list-mixed": "Rollout planner, top teams, weighs five opponent styles",
     "pomcp-list-mixed": "POMCP: the same, with a search tree over its later decisions",
     "blind": "Rollout planner or POMCP at random, revealed at the end",
@@ -259,7 +263,8 @@ class Game:
         self.ours = rotate(spec, lead)
         # The opponent's list prior: PvPoke's top teams, leaving out its own (as in experiments.play).
         listed = [t for k, t in enumerate(gd.teams) if t.source == "pvpoke" and k != theirs]
-        self.foe = make_player(self.opponent, gd, prior, rng.randrange(1 << 30), rollouts=rollouts, teams=listed)
+        self.foe = make_player(self.opponent, gd, prior, rng.randrange(1 << 30), rollouts=rollouts, teams=listed,
+                               listed_share=LISTED_SHARE)
         self.coach = make_player("planner-list", gd, prior, rng.randrange(1 << 30), rollouts=rollouts,
                                  teams=[gd.teams[k] for k in gd.team_pool("pvpoke")]) if coach else None
         self.counter = EnergyCounter()
@@ -1018,7 +1023,8 @@ def main():
         print_record(args.log)
         return
     gd = gamedata.use(FORMAT)
-    arena = Arena(gd, TeamPrior(gd), log=args.log, battles=args.log.parent / "battles")
+    # Every Pokémon in the data can be on your team, rare ones just less likely (weighted by rank).
+    arena = Arena(gd, TeamPrior(gd, top_n=len(gd.ranked)), log=args.log, battles=args.log.parent / "battles")
     server = ThreadingHTTPServer(("0.0.0.0" if args.phone else "127.0.0.1", args.port), make_handler(arena))
     url = f"http://127.0.0.1:{args.port}/"
     print(f"Arena at {url}" + (f"  (on your phone: http://{lan_address()}:{args.port}/)" if args.phone else ""))

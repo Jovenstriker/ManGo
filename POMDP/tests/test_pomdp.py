@@ -292,12 +292,13 @@ class PlannerTests(unittest.TestCase):
         self.assertIsNone(turns_to_throw(b, 1, "baiter"))               # one Bubble won't get there
 
     def test_a_mirror_opponent_plays_like_the_planners_own_default(self):
-        from mango_pomdp.planner import Planner, _Catcher
+        from mango_pomdp.planner import Planner, _Catcher, _Farmer
         from mango_pomdp.policies import ThrowContext, Timed, throw_probs
         b = Battle([[mon("medicham"), mon("registeel")], [mon("azumarill"), mon("swampert")]], seed=0)
         p = Planner(gd, prior, rollouts=2, styles=("mirror",), seed=1)
         p.start(0)
-        theirs = p._theirs(5, "mirror", b)
+        self.assertIsInstance(p._theirs(5, "mirror", b), _Farmer)   # farms down when that's plainly right
+        theirs = p._their_policy(5, "mirror", b)
         self.assertIsInstance(theirs, _Catcher)            # it catches, like ours
         self.assertIsInstance(theirs.base, Timed)           # and times its throws
         self.assertEqual(theirs.base.base.style, "baiter")  # with the baiter's throws and shields
@@ -306,6 +307,27 @@ class PlannerTests(unittest.TestCase):
         ctx = ThrowContext(azu.species, azu.charged, 100, 0, med.species, med.hp, 0, 2)
         self.assertEqual(throw_probs("mirror", ctx, 0.1), throw_probs("baiter", ctx, 0.1))   # as the belief reads it
         self.assertEqual(set(p.belief.style_posterior()), {"mirror"})
+
+    def test_rollouts_farm_down_a_pokemon_that_cant_throw_in_time(self):
+        # Your Thievul against the bot's Fearow at 34 HP, no shields, no energy: Sucker Punch finishes
+        # it before it can afford Drill Peck, so throwing Night Slash would only waste the energy.
+        from mango_pomdp.planner import _Farmer
+        from mango_pomdp.policies import Heuristic
+        b = Battle([[mega_mon("thievul", "SUCKER_PUNCH", "NIGHT_SLASH", "ICY_WIND"),
+                     mega_mon("jumpluff", "FAIRY_WIND", "ENERGY_BALL", "ACROBATICS")],
+                    [mega_mon("fearow", "PECK", "DRILL_RUN", "FLY"), mega_mon("quagsire", "MUD_SHOT", "AQUA_TAIL", "STONE_EDGE")]],
+                   seed=0, shields=0)
+        thievul, fearow = b.sides[0].mon, b.sides[1].mon
+        thievul.energy, fearow.hp, fearow.energy = 40, 34, 0
+        base = Heuristic("baiter", eps=0.0)
+        self.assertEqual(base.act(b.view(0))[0], "charged")   # the baiter alone throws to finish it
+        farmer = _Farmer(base, b, 0)
+        self.assertEqual(farmer.act(b.view(0)), FAST)
+        fearow.energy = 100                                     # but if it can throw first, finish it now
+        self.assertEqual(farmer.act(b.view(0))[0], "charged")
+        fearow.energy = 0
+        b.sides[1].mons[1].hp = 0                               # their last Pokémon: energy is no use after
+        self.assertEqual(farmer.act(b.view(0))[0], "charged")
 
     def test_the_endgame_plays_the_exact_1v1_solution(self):
         from mango_pomdp.duel import DuelPlayer

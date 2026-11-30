@@ -119,16 +119,21 @@ class TeamListPrior:
     Pokémon with probability `lead_as_listed`, since that's how the export lists them. Movesets
     come from the listed teams that have the species. A team or moveset the list doesn't explain
     falls back to the structured prior, so a surprise doesn't break the belief.
+
+    `listed_share` is the chance their team is on the list at all; otherwise it's any team the
+    structured prior allows. Against real players that's small: of the 63 teams in your recorded
+    battles, 1 is exactly a PvPoke top team and 9 share two Pokémon with one.
     """
 
     def __init__(self, gd: GameData, teams: list[TopTeam], fallback: TeamPrior | None = None,
-                 lead_as_listed: float = 0.9):
+                 lead_as_listed: float = 0.9, listed_share: float = 1.0):
         self.gd = gd
         self.teams = list(teams)
         self.fallback = fallback or TeamPrior(gd)
         self.pool = self.fallback.pool
         self.structured = True
         self.lead_as_listed = lead_as_listed
+        self.listed_share = listed_share
 
     def fits(self, known: list[str]) -> list[tuple[TopTeam, float]]:
         """Listed teams consistent with the species seen so far (lead first), with their weights."""
@@ -146,7 +151,7 @@ class TeamListPrior:
         if len(known) >= 3:
             return list(known)[:3]
         fits = self.fits(known)
-        if not fits:
+        if not fits or (self.listed_share < 1 and rng.random() >= self.listed_share):
             return self.fallback.complete_team(rng, known)
         team = rng.choices([t for t, _ in fits], [w for _, w in fits])[0]
         return list(known) + [s for s in team.species if s not in known]
@@ -157,7 +162,7 @@ class TeamListPrior:
                    if sid == species_id and (fast is None or f == fast) and set(charged) <= set(cs)]
         weights = [max(t.usage, 1e-4) for t in self.teams for sid, f, cs in t.spec
                    if sid == species_id and (fast is None or f == fast) and set(charged) <= set(cs)]
-        if not options:
+        if not options or (self.listed_share < 1 and rng.random() >= self.listed_share):
             return self.fallback.sample_moveset(rng, species_id, fast, charged)
         return rng.choices(options, weights)[0]
 

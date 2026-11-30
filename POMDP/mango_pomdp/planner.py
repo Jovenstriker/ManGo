@@ -108,6 +108,39 @@ def turns_to_throw(b: Battle, s: int, style: str) -> int | None:
     return None if nxt is None else nxt[0]
 
 
+class _Farmer:
+    """Farms down: keeps fast moving instead of throwing at a Pokémon with no shields left, when its
+    fast moves knock that Pokémon out before it can afford a charged move. Throwing then only wastes
+    energy the next matchup could use. Not against their last Pokémon, where the energy is no use.
+    Reads the battle it's in (the counted energy, in a rollout), like _Catcher."""
+
+    def __init__(self, base, battle: Battle, side: int):
+        self.base, self.b, self.side = base, battle, side
+
+    def farms(self) -> bool:
+        b, s = self.b, self.side
+        mine, theirs = b.sides[s], b.sides[1 - s]
+        me, foe = mine.mon, theirs.mon
+        if theirs.shields or theirs.remaining() <= 1 or not foe.charged:
+            return False
+        hit = damage(me.fast, me.species, foe.species, me.atk_stage, foe.def_stage)
+        mine_turns = -(-foe.hp // max(hit, 1)) * me.fast.turns   # until my last fast move lands, plus one
+        need = min(c.energy for c in foe.charged) - foe.energy
+        free = max(0, theirs.busy_until - b.turn)
+        theirs_turns = free if need <= 0 else free + -(-need // max(foe.fast.energy_gain, 1)) * foe.fast.turns
+        return mine_turns <= theirs_turns
+
+    def act(self, view):
+        a = self.base.act(view)
+        return FAST if a[0] == "charged" and self.farms() else a
+
+    def shield(self, view, move):
+        return self.base.shield(view, move)
+
+    def replace(self, view):
+        return self.base.replace(view)
+
+
 class _Catcher:
     """Our rollout policy: the baiter heuristic, plus catching. When the opponent (playing the
     sampled style, with the counted energy) is about to throw a move that would take at least
@@ -285,10 +318,12 @@ class Planner:
                  seed: int | None = None, oracle: tuple[TeamSpec, str] | None = None, name: str = "planner",
                  z: float = 1.0, margin_weight: float = 0.2, switch_at: str = "any",
                  rollout_catch: bool = True, timing: bool = True, z_extra: float = 3.0, farm: bool = True,
-                 endgame: bool = False):
+                 endgame: bool = False, farm_rollouts: bool = True):
         """`styles` are the opponents the belief weighs; "mirror" is one who plays like this
         planner's own default policy. With `endgame`, a 1v1 (one Pokémon left each) is played by
-        the exact solver instead (_Endgame)."""
+        the exact solver instead (_Endgame). With `farm_rollouts`, both sides in its rollouts farm
+        down when that's plainly right (_Farmer)."""
+        self.farm_rollouts = farm_rollouts
         if switch_at not in SWITCH_AT:
             raise ValueError(f"switch_at must be one of {SWITCH_AT}")
         self.switch_at = switch_at
@@ -434,11 +469,16 @@ class Planner:
         mine = self._ours(seed)
         if self.rollout_catch and self.switch_at in ("catch", "any"):
             mine = _Catcher(mine, b, self.side, style)
-        return mine
+        return _Farmer(mine, b, self.side) if self.farm_rollouts else mine
 
     def _theirs(self, seed: int, style: str, b: Battle):
-        """The opponent in one rollout: the sampled style, the learned model, or "mirror": the
-        policy this planner itself plays by default (credible baits, throw timing, catching)."""
+        """The opponent in one rollout (farming down when that's plainly right, with farm_rollouts)."""
+        theirs = self._their_policy(seed, style, b)
+        return _Farmer(theirs, b, 1 - self.side) if self.farm_rollouts else theirs
+
+    def _their_policy(self, seed: int, style: str, b: Battle):
+        """The sampled style, the learned model, or "mirror": the policy this planner itself plays
+        by default (credible baits, throw timing, catching)."""
         if style == "mirror":
             theirs = Heuristic(self.rollout_style, eps=0.0, seed=seed + 1)
             if self.timing:

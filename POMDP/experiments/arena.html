@@ -189,6 +189,7 @@ table.record td.num, table.record th.num { text-align: right; font-variant-numer
   background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 6px 8px; }
 .mrow .sprite { width: 44px; height: 44px; grid-row: span 2; }
 .mrow .mname { font-weight: 700; font-size: 14px; }
+.mrow select.species { font-weight: 700; font-size: 14px; padding: 5px 6px; }
 .mrow .msel { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
 .mrow select { width: 100%; min-width: 0; background: var(--panel-2); border: 1px solid var(--line); border-radius: 8px; padding: 6px 4px; font-size: 12px; }
 .linkbtn { background: none; border: 0; color: var(--accent); font-size: 12px; padding: 6px 0 0; text-decoration: underline; cursor: pointer; }
@@ -228,6 +229,7 @@ pre.timeline { background: #0b0f18; border-radius: 10px; padding: 10px; font-siz
     <div class="form">
       <div class="field"><label for="you">Your team</label><select id="you"></select></div>
       <div class="field"><label>Your moves</label><div class="moves" id="moves-editor"></div>
+        <div class="note" id="moves-note"></div>
         <button type="button" class="linkbtn" id="moves-reset">Back to this team's own moves</button></div>
       <div class="row2">
         <div class="field"><label for="lead">Lead</label><select id="lead"></select></div>
@@ -399,11 +401,20 @@ function group(sel, label, items) {
   for (const t of items) { const o = el("option", null, t.text); o.value = t.value; g.append(o); }
   sel.append(g);
 }
+const OWN = "own";   // the team you build yourself
+let speciesByName = null;
+function ownTeam() {   // the team you built, or a copy of the first listed team to start from
+  const t = store.get("own");
+  if (Array.isArray(t) && t.length === 3 && t.every((m) => Array.isArray(m) && setup.species[m[0]])) return t;
+  return (setup.mine[0] || setup.pvpoke[0]).spec.map(([sid, fast, charged]) => [sid, fast, [...charged]]);
+}
 function members(value) {
+  if (value === OWN) return ownTeam().map(([sid]) => setup.species[sid].name);
   for (const k of ["mine", "pvpoke", "faced"]) { const t = setup[k].find((x) => x.value === value); if (t) return t.members; }
   return [];
 }
 function teamSpec(value) {
+  if (value === OWN) return ownTeam();
   for (const k of ["mine", "pvpoke", "faced"]) { const t = setup[k].find((x) => x.value === value); if (t) return t.spec; }
   return [];
 }
@@ -412,14 +423,30 @@ function moveOption(sel, id, fast) {
   option(sel, id, fast ? `${m.name} · ${m.turns}t +${m.gain}` : `${m.name} · ${m.energy}`);
 }
 function fillMoves() {
-  const ed = $("#moves-editor"), team = $("#you").value, saved = (store.get("moves") || {})[team];
+  const ed = $("#moves-editor"), team = $("#you").value, own = team === OWN;
+  const saved = own ? null : (store.get("moves") || {})[team];
   ed.innerHTML = "";
-  teamSpec(team).forEach(([sid, fast, charged], i) => {
+  if (!speciesByName) speciesByName = Object.keys(setup.species).sort((a, b) => setup.species[a].name.localeCompare(setup.species[b].name));
+  const spec = teamSpec(team);
+  spec.forEach(([sid, fast, charged], i) => {
     const sp = setup.species[sid], mine = saved && saved[i];
     const ok = mine && sp.fast.includes(mine[0]) && mine[1].length && mine[1].every((c) => sp.charged.includes(c));
     const [f0, cs] = ok ? mine : [fast, charged];
     const row = el("div", "mrow"), sels = el("div", "msel");
-    row.append(sprite(sid, sp.dex), el("div", "mname", sp.name));
+    if (own) {   // pick the Pokémon too; a new one starts with PvPoke's moves for it
+      const pick = el("select", "species");
+      pick.setAttribute("aria-label", `Pokémon ${i + 1}`);
+      speciesByName.forEach((id) => option(pick, id, setup.species[id].name));
+      pick.value = sid;
+      pick.onchange = () => {
+        const t = ownTeam(), d = setup.species[pick.value].moveset;
+        t[i] = [pick.value, d[0], [...d[1]]];
+        store.set("own", t); fillMoves(); fillLead();
+      };
+      row.append(sprite(sid, sp.dex), pick);
+    } else {
+      row.append(sprite(sid, sp.dex), el("div", "mname", sp.name));
+    }
     const f = el("select"), c1 = el("select"), c2 = el("select");
     f.setAttribute("aria-label", `${sp.name}'s fast move`);
     c1.setAttribute("aria-label", `${sp.name}'s first charged move`);
@@ -435,14 +462,30 @@ function fillMoves() {
     f.onchange = saveMoves; c1.onchange = () => distinct(c1, c2); c2.onchange = () => distinct(c2, c1);
     sels.append(f, c1, c2); row.append(sels); ed.append(row);
   });
+  const dex = spec.map(([sid]) => setup.species[sid].dex);
+  $("#moves-note").textContent = !own ? ""
+    : new Set(dex).size < 3 ? "Two of these are the same species. A team needs three different ones."
+    : "Any three different species, each with the moves PvPoke's data has for it.";
+  $("#moves-note").classList.toggle("ko", own && new Set(dex).size < 3);
+  $("#moves-reset").textContent = own ? "Give each one PvPoke's moves" : "Back to this team's own moves";
 }
 function readMoves() {
   return [...document.querySelectorAll("#moves-editor .mrow")].map((r) => {
-    const [f, c1, c2] = r.querySelectorAll("select");
+    const [f, c1, c2] = r.querySelectorAll(".msel select");
     return [f.value, [c1.value, c2.value].filter(Boolean)];
   });
 }
-function saveMoves() { const all = store.get("moves") || {}; all[$("#you").value] = readMoves(); store.set("moves", all); }
+function readTeam() {   // your own team: [species, fast, [charged...]] for each row
+  const spec = teamSpec($("#you").value);
+  return readMoves().map(([f, cs], i) => {
+    const pick = document.querySelectorAll("#moves-editor .mrow")[i].querySelector("select.species");
+    return [pick ? pick.value : spec[i][0], f, cs];
+  });
+}
+function saveMoves() {
+  if ($("#you").value === OWN) { store.set("own", readTeam()); return; }
+  const all = store.get("moves") || {}; all[$("#you").value] = readMoves(); store.set("moves", all);
+}
 function fillLead() {
   const sel = $("#lead"), keep = sel.value;
   sel.innerHTML = "";
@@ -453,7 +496,9 @@ async function loadSetup() {
   setup = await api("/api/setup");
   const you = $("#you"), them = $("#them"), opp = $("#opponent");
   you.innerHTML = them.innerHTML = opp.innerHTML = "";
+  group(you, "Build your own", [{ value: OWN, text: "Your own team: pick any three" }]);
   group(you, "Your teams", setup.mine); group(you, "PvPoke top teams", setup.pvpoke); group(you, "Teams you faced", setup.faced);
+  if (!store.get("form")) you.value = (setup.mine[0] || setup.pvpoke[0]).value;
   option(them, "random-pvpoke", "Random PvPoke top team");
   if (setup.faced.length) option(them, "random-faced", "Random team you faced");
   group(them, "Teams you faced", setup.faced); group(them, "PvPoke top teams", setup.pvpoke);
@@ -503,7 +548,7 @@ function readSettings() {
     speed: kind === "rt" ? +value : 1,
     shield_secs: $("#shield").value === "none" ? "none" : +$("#shield").value,
     rollouts: +$("#rollouts").value, info: $("#info").checked, coach: $("#coach").checked,
-    moves: readMoves(),
+    moves: readMoves(), team: $("#you").value === OWN ? readTeam() : undefined,
   };
 }
 async function start(s) {
@@ -859,7 +904,12 @@ $("#forfeit").onclick = () => {
 $("#speed").onchange = (e) => press({ do: "speed", x: +e.target.value });
 $("#you").onchange = () => { fillLead(); fillMoves(); };
 $("#moves-reset").onclick = () => {
-  const all = store.get("moves") || {}; delete all[$("#you").value]; store.set("moves", all); fillMoves();
+  if ($("#you").value === OWN) {
+    store.set("own", ownTeam().map(([sid]) => { const d = setup.species[sid].moveset; return [sid, d[0], [...d[1]]]; }));
+  } else {
+    const all = store.get("moves") || {}; delete all[$("#you").value]; store.set("moves", all);
+  }
+  fillMoves();
 };
 $("#start").onclick = () => start(readSettings());
 document.addEventListener("visibilitychange", () => {   // don't keep playing in a hidden tab

@@ -884,9 +884,11 @@ weighs those same moves, never the real one.
 - **Coach** shows what the planner would do in your place.
 
 The setup screen also picks:
-- **your team:** yours, PvPoke's, or one you faced, and **its moves:** any fast move and one or
-  two charged moves from each Pokémon's movepool (the server checks them). Your picks are
-  remembered per team, and saved with the battle;
+- **your team:** yours, PvPoke's, one you faced, or **your own**: any three different species
+  (not a Pokémon and its shadow or regional form) from the ones in the game data;
+- **its moves:** a fast move and one or two charged moves for each Pokémon. They come from the
+  moves PvPoke's data says people run, kept at 3% of its battles or more, plus its recommended
+  moveset; the server checks them. Your picks are remembered per team and saved with the battle;
 - **your lead;**
 - **their team:** a random top team, a random one you faced, or a given one;
 - **the opponent:** any of the planners or heuristic styles.

@@ -684,6 +684,37 @@ class ArenaTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             custom_spec(mega, spec, same)
 
+    def test_you_can_build_your_own_team(self):
+        from experiments.arena import Arena, own_team
+        setup = Arena(mega, TeamPrior(mega), log=None, battles=None).setup()
+        low = sorted(mega.species.values(), key=lambda sp: -sp.rank)   # far from any list
+        picks, dex = [], set()
+        for sp in low:
+            if sp.dex not in dex and sp.id in setup["species"]:
+                d = setup["species"][sp.id]["moveset"]
+                picks.append([sp.id, d[0], d[1]])
+                dex.add(sp.dex)
+            if len(picks) == 3:
+                break
+        team = own_team(mega, picks)
+        self.assertEqual([t[0] for t in team], [p[0] for p in picks])
+        g = self.game(opponent="planner-list", rollouts=4)
+        g = type(g)(mega, TeamPrior(mega), None, g.theirs, opponent="planner-list", rollouts=4, mode="realtime",
+                    shield_secs=0, replace_secs=0, log=None, battles=None, pace=False, spec=team, seed=2)
+        self.assertTrue(g.custom)
+        self.assertEqual(g.you_label, "own")
+        g.run()
+        self.assertEqual(g.phase, "over", g.error)
+        shadowed = [s for s in mega.species.values() if s.id.endswith("_shadow") and s.id[:-7] in mega.species][0]
+        base = mega.species[shadowed.id[:-7]]
+        twins = [[x.id, x.moveset[0], list(x.moveset[1:])] for x in (base, shadowed)] + [picks[0]]
+        with self.assertRaises(ValueError):   # a Pokémon and its shadow are the same species
+            own_team(mega, twins)
+        with self.assertRaises(ValueError):
+            own_team(mega, picks[:2])
+        with self.assertRaises(ValueError):
+            own_team(mega, [["missingno", "X", ["Y"]]] + picks[:2])
+
     def test_mango_info_shows_their_likely_moves_and_how_far_off_they_are(self):
         g = self.game()
         g.battle = Battle([build_team(mega, g.ours), build_team(mega, list(mega.teams[g.theirs].spec))], seed=1)

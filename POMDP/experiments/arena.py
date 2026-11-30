@@ -177,6 +177,19 @@ def custom_spec(gd, spec, moves) -> list[tuple[str, str, tuple[str, ...]]]:
     return out
 
 
+def own_team(gd, team) -> list[tuple[str, str, tuple[str, ...]]]:
+    """A team you built: [[species, fast, [charged, charged?]], ...], three different species (by
+    Pokédex number, so not a Pokémon and its shadow or regional form), each with moves from its
+    movepool."""
+    if not isinstance(team, list) or len(team) != 3 or not all(isinstance(t, list) and len(t) == 3 for t in team):
+        raise ValueError("a team is three Pokémon, each with a fast move and charged moves")
+    if any(t[0] not in gd.species for t in team):
+        raise ValueError("unknown Pokémon on the team")
+    if len({gd.species[t[0]].dex for t in team}) < 3:
+        raise ValueError("a team can't have two of the same species")
+    return custom_spec(gd, [(t[0], None, ()) for t in team], [[t[1], t[2]] for t in team])
+
+
 class Game:
     """One battle in its own thread. It is also the controller for side 0 (you). Turn by turn
     (mode "turns"), `act` waits for your action; in real time ("realtime") it takes what you pressed
@@ -193,7 +206,8 @@ class Game:
                  battles: Path | None = BATTLES, pace: bool = True, spec=None):
         """Turn by turn, `step_secs` is how long each turn you're locked out of is shown (None: until
         you press Next); real time, `speed` scales the half-second turn. `spec` is your team with
-        your own moves (custom_spec), in team order; by default the team's listed moves."""
+        your own moves (custom_spec), in team order; by default the team's listed moves. With
+        `mine` None it's a team you built (own_team), and `spec` is required."""
         if mode not in ("turns", "realtime"):
             raise ValueError(f"mode is turns or realtime, not {mode!r}")
         self.mode, self.step_secs = mode, step_secs
@@ -208,8 +222,11 @@ class Game:
         self.log_path, self.battles_dir, self.pace = log, battles, pace
         self.decisions: list[dict] = []   # both sides', in order, for the saved battle
         self.seed = rng.randrange(1 << 30)
+        if mine is None and not spec:
+            raise ValueError("a team you built needs its Pokémon and moves")
         spec = [tuple(m) for m in spec] if spec else list(gd.teams[mine].spec)
-        self.custom = tuple(spec) != tuple(gd.teams[mine].spec)
+        self.custom = mine is None or tuple(spec) != tuple(gd.teams[mine].spec)
+        self.you_label = label(gd, mine) if mine is not None else "own"
         self.ours = rotate(spec, lead)
         # The opponent's list prior: PvPoke's top teams, leaving out its own (as in experiments.play).
         listed = [t for k, t in enumerate(gd.teams) if t.source == "pvpoke" and k != theirs]
@@ -338,7 +355,7 @@ class Game:
         if self.battles_dir:
             self.battles_dir.mkdir(parents=True, exist_ok=True)
             saved = self.battles_dir / f"{stamp}-{self.seed}.json"
-            record = {"version": 1, "format": FORMAT, "time": stamp, "you": label(gd, self.mine), "lead": self.lead,
+            record = {"version": 1, "format": FORMAT, "time": stamp, "you": self.you_label, "lead": self.lead,
                       "them": label(gd, self.theirs), "opponent": self.opponent, "mode": self.mode,
                       "rollouts": self.rollouts, "teams": [[list(m) for m in self.ours],
                                                            [list(m) for m in gd.teams[self.theirs].spec]],
@@ -347,7 +364,7 @@ class Game:
             saved.write_text(json.dumps(record))
         if self.log_path:
             self.log_path.parent.mkdir(parents=True, exist_ok=True)
-            row = {"time": time.strftime("%Y-%m-%d %H:%M:%S"), "you": label(gd, self.mine), "lead": self.lead,
+            row = {"time": time.strftime("%Y-%m-%d %H:%M:%S"), "you": self.you_label, "lead": self.lead,
                    "them": label(gd, self.theirs), "opponent": self.opponent, "blind": self.blind,
                    "rollouts": self.rollouts, "mode": self.mode, "speed": self.speed, "custom": self.custom,
                    "shield_secs": self.shield_secs,
@@ -756,9 +773,13 @@ class Arena:
                      "spec": [[sid, fast, list(charged)] for sid, fast, charged in gd.teams[k].spec]}
                     for k in gd.team_pool(source)]
         species, moves = {}, {}
-        for sid in sorted({s for t in gd.teams for s in t.species}):
+        for sid, sp in gd.species.items():   # every Pokémon, for building your own team
             fast, charged = movepool(gd, sid)
-            species[sid] = {"name": gd.species[sid].name, "dex": gd.species[sid].dex, "fast": fast, "charged": charged}
+            if not fast or not charged:
+                continue
+            default = [sp.moveset[0] if sp.moveset[0] in fast else fast[0],
+                       [m for m in sp.moveset[1:] if m in charged][:2] or charged[:1]]
+            species[sid] = {"name": sp.name, "dex": sp.dex, "fast": fast, "charged": charged, "moveset": default}
             for m in fast + charged:
                 moves[m] = move_info(gd.moves[m])
         return {"mine": teams("mine"), "pvpoke": teams("pvpoke"), "faced": teams("faced"),
@@ -768,7 +789,8 @@ class Arena:
     def new(self, msg: dict) -> None:
         gd = self.gd
         rng = random.Random()
-        mine = team_by_label(gd, msg.get("you") or label(gd, (gd.team_pool("mine") or gd.team_pool("pvpoke"))[0]))
+        own = msg.get("you") == "own"
+        mine = None if own else team_by_label(gd, msg.get("you") or label(gd, (gd.team_pool("mine") or gd.team_pool("pvpoke"))[0]))
         them = msg.get("them") or "random-pvpoke"
         if them.startswith("random-"):
             pool = [k for k in gd.team_pool(them.removeprefix("random-")) if k != mine]
@@ -783,7 +805,10 @@ class Arena:
             raise ValueError("lead is 1 to 3, rollouts 1 to 256")
         shield = msg.get("shield_secs", 4.0)
         step = msg.get("step_secs", 0.4)
-        spec = custom_spec(gd, gd.teams[mine].spec, msg["moves"]) if msg.get("moves") else None
+        if own:
+            spec = own_team(gd, msg.get("team"))
+        else:
+            spec = custom_spec(gd, gd.teams[mine].spec, msg["moves"]) if msg.get("moves") else None
         game = Game(gd, self.prior, mine, theirs, lead=lead, opponent=opponent, rollouts=rollouts, spec=spec,
                     mode=msg.get("mode") or "turns",
                     step_secs=None if step in (None, "step") else min(3.0, max(0.0, float(step))),

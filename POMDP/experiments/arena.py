@@ -152,6 +152,30 @@ def move_info(m) -> dict:
     return {"name": m.name, "type": m.type, "energy": m.energy, "gain": m.energy_gain, "turns": m.turns}
 
 
+def movepool(gd, sid: str) -> tuple[list[str], list[str]]:
+    """The fast and charged moves a species can run (PvPoke's move usage lists)."""
+    sp = gd.species[sid]
+    return ([m for m, _ in sp.fast_usage if m in gd.moves], [m for m, _ in sp.charged_usage if m in gd.moves])
+
+
+def custom_spec(gd, spec, moves) -> list[tuple[str, str, tuple[str, ...]]]:
+    """A team's species with the moves you picked: [[fast, [charged, charged?]], ...] in team order.
+    Each move has to be in that species' movepool, with one or two different charged moves."""
+    if not isinstance(moves, list) or len(moves) != len(spec):
+        raise ValueError("pick moves for each Pokémon on the team")
+    out = []
+    for (sid, _, _), pick in zip(spec, moves):
+        fast, charged = pick[0], [c for c in pick[1] if c]
+        fasts, chargeds = movepool(gd, sid)
+        name = gd.species[sid].name
+        if fast not in fasts:
+            raise ValueError(f"{name} can't run {gd.moves[fast].name if fast in gd.moves else fast}")
+        if not 1 <= len(charged) <= 2 or len(set(charged)) < len(charged) or any(c not in chargeds for c in charged):
+            raise ValueError(f"{name} needs one or two different charged moves from its movepool")
+        out.append((sid, fast, tuple(charged)))
+    return out
+
+
 class Game:
     """One battle in its own thread. It is also the controller for side 0 (you). Turn by turn
     (mode "turns"), `act` waits for your action; in real time ("realtime") it takes what you pressed
@@ -165,9 +189,10 @@ class Game:
                  rollouts: int = 12, mode: str = "turns", step_secs: float | None = 0.4, speed: float = 1.0,
                  shield_secs: float | None = 4.0, replace_secs: float | None = 10.0, coach: bool = False,
                  info: bool = True, seed: int | None = None, log: Path | None = LOG,
-                 battles: Path | None = BATTLES, pace: bool = True):
+                 battles: Path | None = BATTLES, pace: bool = True, spec=None):
         """Turn by turn, `step_secs` is how long each turn you're locked out of is shown (None: until
-        you press Next); real time, `speed` scales the half-second turn."""
+        you press Next); real time, `speed` scales the half-second turn. `spec` is your team with
+        your own moves (custom_spec), in team order; by default the team's listed moves."""
         if mode not in ("turns", "realtime"):
             raise ValueError(f"mode is turns or realtime, not {mode!r}")
         self.mode, self.step_secs = mode, step_secs
@@ -182,7 +207,9 @@ class Game:
         self.log_path, self.battles_dir, self.pace = log, battles, pace
         self.decisions: list[dict] = []   # both sides', in order, for the saved battle
         self.seed = rng.randrange(1 << 30)
-        self.ours = rotate(gd.teams[mine].spec, lead)
+        spec = [tuple(m) for m in spec] if spec else list(gd.teams[mine].spec)
+        self.custom = tuple(spec) != tuple(gd.teams[mine].spec)
+        self.ours = rotate(spec, lead)
         # The opponent's list prior: PvPoke's top teams, leaving out its own (as in experiments.play).
         listed = [t for k, t in enumerate(gd.teams) if t.source == "pvpoke" and k != theirs]
         self.foe = make_player(self.opponent, gd, prior, rng.randrange(1 << 30), rollouts=rollouts, teams=listed)
@@ -289,6 +316,8 @@ class Game:
             "winner": winner,
             "text": {"you": "You win!", "them": "You lose.", "tie": "A tie."}[winner],
             "their_team": [gd.species[s].name for s in gd.teams[self.theirs].species],
+            "their_mons": [{"id": s, "dex": gd.species[s].dex, "name": gd.species[s].name}
+                           for s in gd.teams[self.theirs].species],
             "their_label": label(gd, self.theirs),
             "opponent": self.opponent,
             "timeline": render(b, ("You", "Them")),
@@ -313,7 +342,7 @@ class Game:
             self.log_path.parent.mkdir(parents=True, exist_ok=True)
             row = {"time": time.strftime("%Y-%m-%d %H:%M:%S"), "you": label(gd, self.mine), "lead": self.lead,
                    "them": label(gd, self.theirs), "opponent": self.opponent, "blind": self.blind,
-                   "rollouts": self.rollouts, "mode": self.mode, "speed": self.speed,
+                   "rollouts": self.rollouts, "mode": self.mode, "speed": self.speed, "custom": self.custom,
                    "shield_secs": self.shield_secs,
                    "coach": self.coach is not None, "winner": winner, "left": result["left"],
                    "turns": b.turn, "timeout": result["timeout"], "seed": self.seed,
@@ -537,7 +566,8 @@ class Game:
         foe_atk, foe_def = view.foe_stages
         mons = []
         for i, m in enumerate(me.mons):
-            d = {"i": i, "name": m.species.name, "types": list(m.species.types), "hp": m.hp, "max": m.max_hp,
+            d = {"i": i, "id": m.species.id, "dex": m.species.dex, "name": m.species.name,
+                 "types": list(m.species.types), "hp": m.hp, "max": m.max_hp,
                  "energy": m.energy, "form": m.form, "fast": move_info(m.fast),
                  "charged": [move_info(c) for c in m.charged], "atk": m.atk_stage, "def": m.def_stage}
             if self.info and i == me.active:
@@ -548,7 +578,8 @@ class Game:
         seen = []
         for sid, s in view.foe_seen().items():   # only Pokémon that have come in, in the order they did
             sp = gd.species[sid]
-            seen.append({"name": sp.name, "types": list(sp.types), "hp": view.foe_hp_of(sid), "max": sp.hp,
+            seen.append({"id": sid, "dex": sp.dex, "name": sp.name, "types": list(sp.types),
+                         "hp": view.foe_hp_of(sid), "max": sp.hp,
                          "active": sid == foe.id, "fast": s["fast"].name if s["fast"] else None,
                          "charged": [gd.moves[c].name for c in sorted(s["charged"])],
                          "energy": self.counter.energy.get(sid, 0) if self.info else None})
@@ -557,14 +588,38 @@ class Game:
             "me": {"active": me.active, "shields": me.shields, "switch": me.switch_timer * TURN_SECONDS,
                    "busy": max(0, me.busy_until - t), "started": me.busy_until - me.mon.fast.turns,
                    "due": me.fast_due - t if me.fast_due >= t else -1, "mons": mons},
-            "foe": {"name": foe.name, "types": list(foe.types), "hp": view.foe_hp, "max": foe.hp,
+            "foe": {"id": foe.id, "dex": foe.dex, "name": foe.name, "types": list(foe.types),
+                    "hp": view.foe_hp, "max": foe.hp,
                     "shields": view.foe_shields, "remaining": view.foe_remaining, "form": view.foe_form_of(foe.id),
                     "atk": foe_atk, "def": foe_def,
                     "energy": self.counter.energy.get(foe.id, 0) if self.info else None,
                     "switch": max(0, self.counter.switch_ready - t) * TURN_SECONDS if self.info else None,
                     "due": view.foe_timer[1],   # their fast move in progress lands in this many turns (-1: none)
+                    "likely": self._likely(view) if self.info else None,
                     "seen": seen},
         }
+
+    def _likely(self, view: View) -> dict:
+        """What ManGo shows for the Pokémon they have in: its fast move and two charged moves, the
+        ones you've seen and otherwise PvPoke's moveset for it (then its most used), each with
+        how many of their fast moves until they can throw it, from their counted energy."""
+        gd, sp = self.gd, view.foe_species
+        seen = view.foe_seen().get(sp.id, {"fast": None, "charged": set()})
+        fast = seen["fast"] or gd.moves.get(sp.moveset[0]) or gd.moves[movepool(gd, sp.id)[0][0]]
+        order = sorted(seen["charged"]) + [m for m in sp.moveset[1:]] + movepool(gd, sp.id)[1]
+        picked: list[str] = []
+        for m in order:
+            if m in gd.moves and m not in picked:
+                picked.append(m)
+        energy = self.counter.energy.get(sp.id, 0)
+        charged = []
+        for m in picked[:2]:
+            mv = gd.moves[m]
+            need = max(0, math.ceil((mv.energy - energy) / fast.energy_gain)) if fast.energy_gain else 0
+            charged.append({"name": mv.name, "type": mv.type, "energy": mv.energy, "seen": m in seen["charged"],
+                            "ready": energy >= mv.energy, "fast": need, "turns": need * fast.turns})
+        return {"fast": {"name": fast.name, "type": fast.type, "turns": fast.turns, "gain": fast.energy_gain,
+                         "seen": seen["fast"] is not None}, "charged": charged, "energy": energy}
 
     def _line(self, e) -> dict | None:
         gd = self.gd
@@ -662,8 +717,17 @@ class Arena:
 
         def teams(source):
             return [{"value": label(gd, k), "text": f"{label(gd, k)}  {short(gd, gd.teams[k])}",
-                     "members": [gd.species[s].name for s in gd.teams[k].species]} for k in gd.team_pool(source)]
+                     "members": [gd.species[s].name for s in gd.teams[k].species],
+                     "spec": [[sid, fast, list(charged)] for sid, fast, charged in gd.teams[k].spec]}
+                    for k in gd.team_pool(source)]
+        species, moves = {}, {}
+        for sid in sorted({s for t in gd.teams for s in t.species}):
+            fast, charged = movepool(gd, sid)
+            species[sid] = {"name": gd.species[sid].name, "dex": gd.species[sid].dex, "fast": fast, "charged": charged}
+            for m in fast + charged:
+                moves[m] = move_info(gd.moves[m])
         return {"mine": teams("mine"), "pvpoke": teams("pvpoke"), "faced": teams("faced"),
+                "species": species, "moves": moves,
                 "opponents": [{"value": k, "text": v} for k, v in OPPONENTS.items()], "record": record(self.log)}
 
     def new(self, msg: dict) -> None:
@@ -684,7 +748,8 @@ class Arena:
             raise ValueError("lead is 1 to 3, rollouts 1 to 256")
         shield = msg.get("shield_secs", 4.0)
         step = msg.get("step_secs", 0.4)
-        game = Game(gd, self.prior, mine, theirs, lead=lead, opponent=opponent, rollouts=rollouts,
+        spec = custom_spec(gd, gd.teams[mine].spec, msg["moves"]) if msg.get("moves") else None
+        game = Game(gd, self.prior, mine, theirs, lead=lead, opponent=opponent, rollouts=rollouts, spec=spec,
                     mode=msg.get("mode") or "turns",
                     step_secs=None if step in (None, "step") else min(3.0, max(0.0, float(step))),
                     speed=min(2.0, max(0.1, float(msg.get("speed") or 1.0))),

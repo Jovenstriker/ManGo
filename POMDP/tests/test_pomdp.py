@@ -661,6 +661,48 @@ class ArenaTests(unittest.TestCase):
                 self.assertEqual(len(r[2]), len(SWITCH_F))
         self.assertTrue(arena_cases(mega, [rec], sides=(0,)))   # yours
 
+    def test_you_can_pick_your_own_moves_from_the_movepool(self):
+        from experiments.arena import custom_spec, movepool
+        g = self.game()
+        spec = mega.teams[g.mine].spec
+        picks = []
+        for sid, fast, charged in spec:
+            fasts, chargeds = movepool(mega, sid)
+            picks.append([fasts[-1], [c for c in chargeds if c not in charged][:1] + [charged[0]]])
+        ours = custom_spec(mega, spec, picks)
+        self.assertEqual([(sid, f, list(cs)) for sid, f, cs in ours], [(sid, p[0], p[1]) for (sid, _, _), p in zip(spec, picks)])
+        game = self.game(spec=ours)
+        self.assertTrue(game.custom)
+        self.assertEqual(game.ours[0][1], picks[0][0])   # lead 1: the first Pokémon, with your fast move
+        self.assertFalse(self.game(spec=list(spec)).custom)
+        bad = [list(p) for p in picks]
+        bad[0] = ["NOT_A_MOVE", bad[0][1]]
+        with self.assertRaises(ValueError):
+            custom_spec(mega, spec, bad)
+        same = [list(p) for p in picks]
+        same[1] = [same[1][0], [same[1][1][0], same[1][1][0]]]
+        with self.assertRaises(ValueError):
+            custom_spec(mega, spec, same)
+
+    def test_mango_info_shows_their_likely_moves_and_how_far_off_they_are(self):
+        g = self.game()
+        g.battle = Battle([build_team(mega, g.ours), build_team(mega, list(mega.teams[g.theirs].spec))], seed=1)
+        view = g.battle.view(0)
+        sp = view.foe_species
+        likely = g._likely(view)
+        self.assertEqual(likely["energy"], 0)
+        self.assertEqual(likely["fast"]["name"], mega.moves[sp.moveset[0]].name)   # nothing seen: PvPoke's moveset
+        self.assertFalse(likely["fast"]["seen"])
+        self.assertEqual([c["name"] for c in likely["charged"]], [mega.moves[m].name for m in sp.moveset[1:]])
+        fast = mega.moves[sp.moveset[0]]
+        for c in likely["charged"]:
+            self.assertFalse(c["ready"])
+            self.assertEqual(c["fast"], -(-c["energy"] // fast.energy_gain))
+            self.assertEqual(c["turns"], c["fast"] * fast.turns)
+        g.counter.energy[sp.id] = 100
+        self.assertTrue(all(c["ready"] and c["fast"] == 0 for c in g._likely(view)["charged"]))
+        self.assertIsNone(self.game(info=False)._snap(view)["foe"]["likely"])
+
     def test_turn_by_turn_a_fast_move_locks_you_out_for_its_whole_length(self):
         import threading
         import time

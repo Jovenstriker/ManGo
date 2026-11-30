@@ -154,6 +154,45 @@ table.record td.num, table.record th.num { text-align: right; font-variant-numer
 .strip .fe { border-top-right-radius: 6px; border-bottom-right-radius: 6px; margin-right: 1px; }
 .strip .reg:empty::after { content: ""; width: 4px; height: 4px; border-radius: 50%; background: #fff; }
 
+/* Sprites */
+.sprite { image-rendering: pixelated; -webkit-user-drag: none; }
+.sprite.shadowed { filter: drop-shadow(0 0 5px #a855f7) drop-shadow(0 0 1px #7e22ce); }
+.sprite.sp-big { width: 112px; height: 112px; margin: -8px 0; }
+.sprite.sp-sm { width: 30px; height: 30px; margin: -7px 0; flex: none; }
+.sprite.sp-xs { width: 26px; height: 26px; margin: -7px 0 -7px -4px; flex: none; }
+.stage { display: flex; justify-content: space-between; height: 100px; margin: 0 4px; pointer-events: none; }
+.stage .slot { width: 112px; height: 96px; }
+.stage .slot.me { align-self: flex-end; }
+.stage .slot.me img { transform: scaleX(-1); }
+.stage .slot.down img { opacity: .25; filter: grayscale(1); }
+.stage .slot.hit img { animation: shake .3s; }
+@keyframes shake { 0%, 100% { translate: 0 0; } 25% { translate: -5px 0; } 75% { translate: 5px 0; } }
+.chip { display: inline-flex; align-items: center; gap: 3px; }
+.sbtn .nm { display: flex; align-items: center; gap: 4px; }
+.result-team { display: flex; gap: 14px; margin: 6px 0 2px; }
+.rmon { display: flex; flex-direction: column; align-items: center; font-size: 12px; color: var(--muted); }
+.rmon .sprite { width: 72px; height: 72px; margin-bottom: -6px; }
+
+/* ManGo: their likely charged moves, and how far off each one is */
+.potential { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 7px; }
+.pmove { --c: #888; display: grid; gap: 1px; font-size: 12px; line-height: 1.3;
+  background: var(--panel-2); border: 1px solid var(--line); border-left: 4px solid var(--c); border-radius: 8px; padding: 5px 8px; }
+.pmove b { font-weight: 700; }
+.pmove .st { color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.pmove.ready { border-color: var(--good); border-left-color: var(--c); }
+.pmove.ready .st { color: var(--good); font-weight: 800; }
+.pmove.assumed b, #foe-moves.assumed { opacity: .7; }
+
+/* The moveset editor */
+.moves { display: grid; gap: 8px; }
+.mrow { display: grid; grid-template-columns: 44px 1fr; gap: 4px 8px; align-items: center;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 6px 8px; }
+.mrow .sprite { width: 44px; height: 44px; grid-row: span 2; }
+.mrow .mname { font-weight: 700; font-size: 14px; }
+.mrow .msel { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.mrow select { width: 100%; min-width: 0; background: var(--panel-2); border: 1px solid var(--line); border-radius: 8px; padding: 6px 4px; font-size: 12px; }
+.linkbtn { background: none; border: 0; color: var(--accent); font-size: 12px; padding: 6px 0 0; text-decoration: underline; cursor: pointer; }
+
 /* Modals --------------------------------------------------------------------------------- */
 .modal { position: fixed; inset: 0; background: #000a; display: flex; align-items: center; justify-content: center; padding: 16px; z-index: 10; }
 .box { background: var(--panel); border: 1px solid var(--line); border-radius: 18px; padding: 18px; width: 100%; max-width: 480px; max-height: 92vh; overflow: auto; }
@@ -184,6 +223,8 @@ pre.timeline { background: #0b0f18; border-radius: 10px; padding: 10px; font-siz
     <p class="sub">Mega Great League, 3v3, against the planner, turn by turn or in real time. Everything runs on this computer.</p>
     <div class="form">
       <div class="field"><label for="you">Your team</label><select id="you"></select></div>
+      <div class="field"><label>Your moves</label><div class="moves" id="moves-editor"></div>
+        <button type="button" class="linkbtn" id="moves-reset">Back to this team's own moves</button></div>
       <div class="row2">
         <div class="field"><label for="lead">Lead</label><select id="lead"></select></div>
         <div class="field"><label for="pace">Pace</label>
@@ -241,11 +282,13 @@ pre.timeline { background: #0b0f18; border-radius: 10px; padding: 10px; font-siz
       </div>
       <div class="hpbar"><div class="hpfill" id="foe-hp"></div><span class="hptext" id="foe-hp-text"></span></div>
       <div class="meta"><span id="foe-energy"></span><span id="foe-moves"></span></div>
+      <div class="potential hidden" id="foe-potential"></div>
       <div class="seen" id="foe-seen"></div>
     </div>
 
     <div id="field">
       <div class="strip" id="strip"></div>
+      <div class="stage"><span class="slot me" id="me-slot"></span><span class="slot foe" id="foe-slot"></span></div>
       <div class="spacer"></div>
       <ol class="feed" id="feed"></ol>
       <div class="hint" id="hint"></div>
@@ -288,6 +331,41 @@ const TYPE = {
   rock: "#b6a136", ghost: "#735797", dragon: "#6f35fc", dark: "#705746", steel: "#b7b7ce", fairy: "#d685ad",
 };
 const $ = (s) => document.querySelector(s);
+
+// Sprites: Pokémon Showdown's, by name and form, then PokeAPI's by dex number for anything else.
+const SD = "https://play.pokemonshowdown.com/sprites/gen5/";
+const PA = "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/";
+const FORMS = { alolan: "alola", galarian: "galar", hisuian: "hisui", paldean: "paldea" };
+const DROP = new Set(["shadow", "full", "belly", "standard", "altered", "normal", "incarnate", "average",
+  "ordinary", "aria", "plant", "overcast", "land", "midday", "baile", "solo"]);
+function spriteUrls(id, dex) {
+  const parts = id.split("_"), keep = [parts[0]];
+  for (const part of parts.slice(1)) if (!DROP.has(part)) keep.push(FORMS[part] || part);
+  const urls = [];
+  if (keep.length > 1) urls.push(SD + keep[0] + "-" + keep.slice(1).join("") + ".png");
+  urls.push(SD + keep.join("") + ".png", SD + keep[0] + ".png");
+  if (dex) urls.push(PA + dex + ".png");
+  return [...new Set(urls)];
+}
+function sprite(id, dex, cls = "") {
+  const img = new Image(), urls = spriteUrls(id, dex);
+  let k = 0;
+  img.className = "sprite " + cls + (id.endsWith("_shadow") ? " shadowed" : "");
+  img.alt = ""; img.draggable = false;
+  img.onerror = () => { if (++k < urls.length) img.src = urls[k]; else img.style.visibility = "hidden"; };
+  img.src = urls[0];
+  return img;
+}
+const spriteCache = new Map();
+function spriteFor(place, id, dex, cls) {   // one element per place and Pokémon, reused so it never reloads
+  const key = place + "|" + id;
+  if (!spriteCache.has(key)) spriteCache.set(key, sprite(id, dex, cls));
+  return spriteCache.get(key);
+}
+function setStage(slot, id, dex, down) {
+  if (slot.dataset.id !== id) { slot.dataset.id = id; slot.innerHTML = ""; slot.append(spriteFor(slot.id, id, dex, "sp-big")); }
+  slot.classList.toggle("down", !!down);
+}
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 let setup = null, S = { phase: "setup" }, settings = null;
 // -1: the page just loaded, so skip what already happened; -2: a game we started, show it all.
@@ -320,6 +398,46 @@ function members(value) {
   for (const k of ["mine", "pvpoke", "faced"]) { const t = setup[k].find((x) => x.value === value); if (t) return t.members; }
   return [];
 }
+function teamSpec(value) {
+  for (const k of ["mine", "pvpoke", "faced"]) { const t = setup[k].find((x) => x.value === value); if (t) return t.spec; }
+  return [];
+}
+function moveOption(sel, id, fast) {
+  const m = setup.moves[id];
+  option(sel, id, fast ? `${m.name} · ${m.turns}t +${m.gain}` : `${m.name} · ${m.energy}`);
+}
+function fillMoves() {
+  const ed = $("#moves-editor"), team = $("#you").value, saved = (store.get("moves") || {})[team];
+  ed.innerHTML = "";
+  teamSpec(team).forEach(([sid, fast, charged], i) => {
+    const sp = setup.species[sid], mine = saved && saved[i];
+    const ok = mine && sp.fast.includes(mine[0]) && mine[1].length && mine[1].every((c) => sp.charged.includes(c));
+    const [f0, cs] = ok ? mine : [fast, charged];
+    const row = el("div", "mrow"), sels = el("div", "msel");
+    row.append(sprite(sid, sp.dex), el("div", "mname", sp.name));
+    const f = el("select"), c1 = el("select"), c2 = el("select");
+    f.setAttribute("aria-label", `${sp.name}'s fast move`);
+    c1.setAttribute("aria-label", `${sp.name}'s first charged move`);
+    c2.setAttribute("aria-label", `${sp.name}'s second charged move`);
+    sp.fast.forEach((m) => moveOption(f, m, true));
+    sp.charged.forEach((m) => { moveOption(c1, m); moveOption(c2, m); });
+    option(c2, "", "No second move");
+    f.value = f0; c1.value = cs[0]; c2.value = cs[1] || "";
+    const distinct = (changed, other) => {   // two different charged moves
+      if (changed.value && changed.value === other.value) other.value = sp.charged.find((m) => m !== changed.value) || "";
+      saveMoves();
+    };
+    f.onchange = saveMoves; c1.onchange = () => distinct(c1, c2); c2.onchange = () => distinct(c2, c1);
+    sels.append(f, c1, c2); row.append(sels); ed.append(row);
+  });
+}
+function readMoves() {
+  return [...document.querySelectorAll("#moves-editor .mrow")].map((r) => {
+    const [f, c1, c2] = r.querySelectorAll("select");
+    return [f.value, [c1.value, c2.value].filter(Boolean)];
+  });
+}
+function saveMoves() { const all = store.get("moves") || {}; all[$("#you").value] = readMoves(); store.set("moves", all); }
 function fillLead() {
   const sel = $("#lead"), keep = sel.value;
   sel.innerHTML = "";
@@ -344,6 +462,7 @@ async function loadSetup() {
   Object.keys(form).filter((id) => id !== "lead").forEach(restore);
   fillLead();
   restore("lead");
+  fillMoves();
   paceNote();
   renderRecord(setup.record);
 }
@@ -369,7 +488,7 @@ function paceNote() {
 }
 function readSettings() {
   const form = {};
-  document.querySelectorAll("#setup select, #setup input").forEach((e) => { form[e.id] = e.type === "checkbox" ? e.checked : e.value; });
+  document.querySelectorAll("#setup select[id], #setup input[id]").forEach((e) => { form[e.id] = e.type === "checkbox" ? e.checked : e.value; });
   store.set("form", form);
   const [kind, value] = $("#pace").value.split(":");
   return {
@@ -379,6 +498,7 @@ function readSettings() {
     speed: kind === "rt" ? +value : 1,
     shield_secs: $("#shield").value === "none" ? "none" : +$("#shield").value,
     rollouts: +$("#rollouts").value, info: $("#info").checked, coach: $("#coach").checked,
+    moves: readMoves(),
   };
 }
 async function start(s) {
@@ -443,14 +563,29 @@ function render(s) {
   types($("#foe-types"), foe.types); buffs($("#foe-buffs"), foe.atk, foe.def);
   dots($("#foe-shields"), foe.shields, 2); dots($("#foe-balls"), foe.remaining, 3, "ball");
   hp($("#foe-hp"), $("#foe-hp-text"), foe.hp, foe.max, "foe");
-  $("#foe-energy").innerHTML = foe.energy == null ? "" : `energy <b>~${foe.energy}</b> counted · switch ` +
+  setStage($("#foe-slot"), foe.id, foe.dex, foe.hp === 0);
+  $("#foe-energy").innerHTML = foe.energy == null ? "" : `energy <b>${foe.energy}</b> · switch ` +
     (foe.switch > 0 ? `<b>${fmtClock(foe.switch)}</b>` : "ready");
-  const active = foe.seen.find((x) => x.active);
-  $("#foe-moves").textContent = active ? [active.fast, ...active.charged].filter(Boolean).join(" · ") || "no moves seen" : "";
+  const active = foe.seen.find((x) => x.active), likely = foe.likely;
+  $("#foe-moves").textContent = likely ? `${likely.fast.name} · ${likely.fast.turns}t +${likely.fast.gain}`
+    : active ? [active.fast, ...active.charged].filter(Boolean).join(" · ") || "no moves seen" : "";
+  $("#foe-moves").classList.toggle("assumed", !!likely && !likely.fast.seen);
+  const pot = $("#foe-potential");
+  pot.innerHTML = "";
+  pot.classList.toggle("hidden", !likely);
+  for (const c of likely ? likely.charged : []) {
+    const d = el("div", "pmove" + (c.ready ? " ready" : "") + (c.seen ? "" : " assumed"));
+    d.style.setProperty("--c", TYPE[c.type] || "#888");
+    const name = el("span"); name.append(el("b", null, c.name), ` · ${c.energy}`);
+    d.append(name, el("span", "st", c.ready ? "READY" : `${c.fast} fast • ${c.turns}T`));
+    if (!c.seen) d.title = "Not seen yet: PvPoke's moveset for it";
+    pot.append(d);
+  }
   const seen = $("#foe-seen"); seen.innerHTML = "";
   for (const m of foe.seen) {
     const c = el("span", "chip" + (m.active ? " active" : "") + (m.hp === 0 ? " down" : ""),
-      `${m.name} ${m.hp}/${m.max}` + (!m.active && m.energy != null && m.hp > 0 ? ` · ~${m.energy}e` : ""));
+      `${m.name} ${m.hp}/${m.max}` + (!m.active && m.energy != null && m.hp > 0 ? ` · ${m.energy}e` : ""));
+    c.prepend(spriteFor("seen", m.id, m.dex, "sp-xs"));
     seen.append(c);
   }
   for (let i = foe.seen.length; i < 3; i++) seen.append(el("span", "chip", "?"));
@@ -461,6 +596,7 @@ function render(s) {
   types($("#me-types"), mon.types); buffs($("#me-buffs"), mon.atk, mon.def);
   dots($("#me-shields"), me.shields, 2);
   hp($("#me-hp"), $("#me-hp-text"), mon.hp, mon.max, "me");
+  setStage($("#me-slot"), mon.id, mon.dex, mon.hp === 0);
   const bar = $("#me-energy");
   bar.querySelectorAll(".tick").forEach((t) => t.remove());
   $("#me-energy-fill").style.width = (mon.energy / s.max_energy * 100) + "%";
@@ -489,7 +625,9 @@ function render(s) {
     const b = el("button", "sbtn");
     const queued = s.queued && s.queued[0] === "switch" && s.queued[1] === m.i;
     b.classList.toggle("queued", !!queued);
-    b.append(el("div", "nm", `${m.name}`));
+    const nm = el("div", "nm");
+    nm.append(spriteFor("bench", m.id, m.dex, "sp-sm"), el("span", null, m.name));
+    b.append(nm);
     const mini = el("div", "mini"), f = el("div"); f.style.width = (m.hp / m.max * 100) + "%"; mini.append(f); b.append(mini);
     b.append(el("div", "tm", m.hp === 0 ? "fainted" : me.switch > 0 ? fmtClock(me.switch) : ["S", "D"][k]));
     b.disabled = m.hp === 0 || me.switch > 0 || !act;
@@ -523,6 +661,8 @@ function render(s) {
     seenFx = f.id;
     const card = f.who === "you" ? $("#foe-card") : $("#me-card");
     card.querySelector(".hpfill").classList.remove("flash"); void card.offsetWidth; card.querySelector(".hpfill").classList.add("flash");
+    const slot = f.who === "you" ? $("#foe-slot") : $("#me-slot");
+    slot.classList.remove("hit"); void slot.offsetWidth; slot.classList.add("hit");
     if (f.damage) floatDamage(card, f.damage, f.who === "you" ? "var(--you)" : "var(--them)");
   }
   const lastCharged = [...s.feed].reverse().find((f) => f.kind === "charged" || f.kind === "faint");
@@ -651,6 +791,11 @@ function showResult(r) {
     b.append(h);
     b.append(el("p", null, `${r.left[0]} left on your side, ${r.left[1]} on theirs` + (r.timeout ? ", on time." : ".")));
     const t = el("p"); t.innerHTML = `Their team (${r.their_label}): <b>${r.their_team.join(" / ")}</b>`; b.append(t);
+    if (r.their_mons) {
+      const row = el("div", "result-team");
+      for (const m of r.their_mons) { const c = el("span", "rmon"); c.append(sprite(m.id, m.dex), el("span", null, m.name)); row.append(c); }
+      b.append(row);
+    }
     const o = el("p"); o.innerHTML = `Opponent: <b>${r.opponent}</b>` + (settings && settings.opponent === "blind" ? " (it was blind)" : ""); b.append(o);
     b.append(el("pre", "timeline", r.timeline));
     const c = el("div", "choices two");
@@ -692,7 +837,10 @@ $("#pace").onchange = paceNote;
 $("#pause").onclick = () => press({ do: "pause", on: !S.paused });
 $("#quit").onclick = () => { if (S.phase === "over" || confirm("Quit this battle?")) press({ do: "quit" }); };
 $("#speed").onchange = (e) => press({ do: "speed", x: +e.target.value });
-$("#you").onchange = fillLead;
+$("#you").onchange = () => { fillLead(); fillMoves(); };
+$("#moves-reset").onclick = () => {
+  const all = store.get("moves") || {}; delete all[$("#you").value]; store.set("moves", all); fillMoves();
+};
 $("#start").onclick = () => start(readSettings());
 document.addEventListener("visibilitychange", () => {   // don't keep playing in a hidden tab
   // Real time only: turn by turn, the game waits for you anyway.

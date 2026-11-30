@@ -867,13 +867,21 @@ press goes off when your fast move finishes, as in the game.
 Either way, a switch right after a charged move is a free (0-turn) switch.
 
 The page gets only what your screen would show: their bench stays hidden until it comes in.
+Pokémon sprites (Pokémon Showdown's, or PokeAPI's for anything it lacks) load from the web into
+your browser; nothing about the battle is sent.
+
 Two options sit on the setup screen:
-- **ManGo info** adds their energy and switch timer, counted from what they've done, and the damage
-  each move would do.
+- **ManGo info** shows, like ManGo's card, their energy counted from their moves, their switch
+  timer, and the fast move and two charged moves they're likely running. That's the moves you've
+  seen, and PvPoke's moveset for the rest, shown dimmer until seen. For each charged move it says
+  READY or how many of their fast moves (and turns) until they can throw it. It also shows the
+  damage each of your moves would do.
 - **Coach** shows what the planner would do in your place.
 
 The setup screen also picks:
-- **your team:** yours, PvPoke's, or one you faced;
+- **your team:** yours, PvPoke's, or one you faced, and **its moves:** any fast move and one or
+  two charged moves from each Pokémon's movepool (the server checks them). Your picks are
+  remembered per team, and saved with the battle;
 - **your lead;**
 - **their team:** a random top team, a random one you faced, or a given one;
 - **the opponent:** any of the planners or heuristic styles.

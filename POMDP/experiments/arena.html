@@ -531,8 +531,12 @@ function render(s) {
   $("#hint").textContent = s.hint ? `Coach: ${s.hint}` : "";
   $("#tap").textContent = turns ? "" : s.phase === "countdown" ? "Get ready…" : s.auto ? "Auto attack on · tap or Space for one more" : "Tap here (or Space) for a fast move";
   let center = $("#field .center-msg");
-  const msg = s.phase === "countdown" ? "Ready…" : s.paused ? "Paused" : "";
-  if (msg && !center) { center = el("div", "center-msg"); $("#field").append(center); }
+  const msg = s.phase === "countdown" ? "Ready…" : s.paused ? "Paused · tap to resume" : "";
+  if (msg && !center) {
+    center = el("div", "center-msg");
+    center.onpointerdown = (e) => { e.stopPropagation(); e.preventDefault(); if (S.paused) press({ do: "pause", on: false }); };
+    $("#field").append(center);
+  }
   if (center) { if (msg) center.textContent = msg; else center.remove(); }
 
   // Prompts and the end
@@ -691,7 +695,8 @@ $("#speed").onchange = (e) => press({ do: "speed", x: +e.target.value });
 $("#you").onchange = fillLead;
 $("#start").onclick = () => start(readSettings());
 document.addEventListener("visibilitychange", () => {   // don't keep playing in a hidden tab
-  if (document.hidden && S.phase === "play" && !S.paused) press({ do: "pause", on: true });
+  // Real time only: turn by turn, the game waits for you anyway.
+  if (document.hidden && S.mode === "realtime" && S.phase === "play" && !S.paused) press({ do: "pause", on: true });
 });
 
 document.addEventListener("keydown", (e) => {

@@ -31,7 +31,7 @@ from collections import Counter
 from dataclasses import dataclass
 
 from .battle import CHARGED_SWITCH_TURNS, SWITCH_TURNS, Battle, Event, Mon, Side, View
-from .gamedata import MAX_ENERGY, GameData, Move
+from .gamedata import MAX_ENERGY, GameData, Move, damage
 from .opponent_model import allowed_throws, cheap_big, default_model
 from .policies import STYLES, ShieldContext, ThrowContext, shield_prob, throw_probs
 from .team_prior import TeamPrior, TeamSpec
@@ -136,8 +136,9 @@ class Belief:
         elif e.kind == "fast":
             self.revealed[e.species]["fast"] = e.move.id
             self._repair_moves(e.species)
-            # Fast moving now was a choice, if they had the energy to throw.
-            self._reweight(lambda p: self._mixed(
+            # Fast moving now was a choice, if they had the energy to throw. Holding a sure
+            # knockout for extra farm is what anyone playing well does, so it says nothing.
+            self._reweight(lambda p: 1.0 if self._holds_knockout(p, e) else self._mixed(
                 p, lambda st: throw_probs(st, self._throw_ctx(p, e), self.eps)[None],
                 lambda: self._learned(p, e, "hold")))
         elif e.kind == "charged":
@@ -215,6 +216,13 @@ class Belief:
             return self.eps   # a move outside p's moveset, as in _throw_likelihood
         m.energy = max(m.energy, e.move.energy)   # a miscount shouldn't zero it out
         return self.model.p_throw(b, foe)[1 if ids.index(e.move.id) == order[0] else 2]
+
+    def _holds_knockout(self, p: Particle, e: Event) -> bool:
+        """They fast moved with the energy for a move that knocks out your shieldless Pokémon
+        (with p's moves for theirs): holding the knockout for extra farm (planner._Holder)."""
+        ctx = self._throw_ctx(p, e)
+        return not ctx.target_shields and any(
+            ctx.energy >= c.energy and damage(c, ctx.species, ctx.target) >= ctx.target_hp for c in ctx.charged)
 
     def _throw_ctx(self, p: Particle, e: Event) -> ThrowContext:
         fast, charged = p.moves[e.species]

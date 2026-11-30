@@ -141,6 +141,79 @@ class _Farmer:
         return self.base.replace(view)
 
 
+def first_throw(b: Battle, s: int) -> int | None:
+    """The first turn side s could start a charged move: free, with the energy for its cheapest one.
+    Reads s's real energy, so in a rollout that's the counted energy. None with no charged moves."""
+    side, t = b.sides[s], b.turn
+    mon = side.mon
+    if not mon.charged:
+        return None
+    need = min(c.energy for c in mon.charged)
+    free = max(side.busy_until, t)
+    energy = mon.energy + (mon.fast.energy_gain if side.fast_due >= t else 0)   # the fast move in progress
+    if energy >= need:
+        return free
+    return free + -(-(need - energy) // max(mon.fast.energy_gain, 1)) * mon.fast.turns
+
+
+class _Holder:
+    """Holds a knockout for extra farm, as strong players do. When the charged move it's about to
+    throw would knock out their Pokémon for sure (no shields left, not their last Pokémon), it fast
+    moves instead, as long as it's free to throw again by the first turn they could throw; on that
+    very turn only if it wins CMP, since when both throw at once the higher attack goes first and a
+    knocked-out Pokémon's move is canceled. The extra fast moves bank energy for its next matchup,
+    and the energy their Pokémon builds meanwhile goes down with it. It throws at once instead when
+    their fast moves landing first would knock it out, or when its energy is full; `careful`, also
+    when they could switch out before the throw. (In your arena games you held 59 knockouts, 20 of
+    them while the bot could have switched out; it never did.) Reads the battle it's in (the
+    counted energy, in a rollout)."""
+
+    def __init__(self, base, battle: Battle, side: int, careful: bool = False):
+        self.base, self.b, self.side, self.careful = base, battle, side, careful
+
+    def holds(self, move: Move) -> bool:
+        b, s, t = self.b, self.side, self.b.turn
+        mine, theirs = b.sides[s], b.sides[1 - s]
+        me, foe = mine.mon, theirs.mon
+        if theirs.shields or theirs.remaining() <= 1 or me.energy >= MAX_ENERGY or foe.form == "disguised":
+            return False
+        if damage(move, me.species, foe.species, me.atk_stage, foe.def_stage) < foe.hp:
+            return False   # not a knockout
+        ready = t + me.fast.turns   # when it's free to throw again, after one more fast move
+        first = first_throw(b, 1 - s)
+        if first is not None and (ready > first or (ready == first and not b.wins_cmp(s))):
+            return False
+        if self.careful and theirs.switch_timer <= ready - t:
+            return False   # they could switch it out (or catch the throw) before then
+        # Their fast moves that land before the throw (one landing on that turn comes after it).
+        land = theirs.fast_due if theirs.fast_due >= t else max(theirs.busy_until, t) + foe.fast.turns - 1
+        hits = 0 if land >= ready else 1 + (ready - 1 - land) // foe.fast.turns
+        return me.hp > hits * damage(foe.fast, foe.species, me.species, foe.atk_stage, me.def_stage)
+
+    def act(self, view):
+        a = self.base.act(view)
+        return FAST if a[0] == "charged" and self.holds(view.mon.charged[a[1]]) else a
+
+    def shield(self, view, move):
+        return self.base.shield(view, move)
+
+    def replace(self, view):
+        return self.base.replace(view)
+
+
+def sure_hold(battles: list[Battle], side: int, careful: bool = False) -> bool:
+    """Whether to hold a knockout for extra farm (_Holder) in every one of these versions of the
+    battle (the likely ones, from a belief): the cheapest affordable move that knocks them out is
+    held in each."""
+    for b in battles:
+        me, foe = b.sides[side].mon, b.sides[1 - side].mon
+        ko = [c for c in me.charged if me.energy >= c.energy
+              and damage(c, me.species, foe.species, me.atk_stage, foe.def_stage) >= foe.hp]
+        if not ko or not _Holder(None, b, side, careful).holds(min(ko, key=lambda c: c.energy)):
+            return False
+    return bool(battles)
+
+
 class _Catcher:
     """Our rollout policy: the baiter heuristic, plus catching. When the opponent (playing the
     sampled style, with the counted energy) is about to throw a move that would take at least
@@ -318,12 +391,14 @@ class Planner:
                  seed: int | None = None, oracle: tuple[TeamSpec, str] | None = None, name: str = "planner",
                  z: float = 1.0, margin_weight: float = 0.2, switch_at: str = "any",
                  rollout_catch: bool = True, timing: bool = True, z_extra: float = 3.0, farm: bool = True,
-                 endgame: bool = False, farm_rollouts: bool = True):
+                 endgame: bool = False, farm_rollouts: bool = True, hold: bool = True):
         """`styles` are the opponents the belief weighs; "mirror" is one who plays like this
         planner's own default policy. With `endgame`, a 1v1 (one Pokémon left each) is played by
         the exact solver instead (_Endgame). With `farm_rollouts`, both sides in its rollouts farm
-        down when that's plainly right (_Farmer)."""
-        self.farm_rollouts = farm_rollouts
+        down when that's plainly right (_Farmer). With `hold`, both sides in its rollouts hold a
+        knockout for extra farm when they can still throw first (_Holder, which counts CMP), and so
+        does the planner itself whenever that's safe on every likely version of your side."""
+        self.farm_rollouts, self.hold = farm_rollouts, hold
         if switch_at not in SWITCH_AT:
             raise ValueError(f"switch_at must be one of {SWITCH_AT}")
         self.switch_at = switch_at
@@ -395,11 +470,38 @@ class Planner:
             return True
         return self.switch_at != "start" and view.turn == self.last_charged + 1
 
+    def likely_battles(self, view: View, k: int = 6) -> list[Battle]:
+        """The battle filled in from the k likeliest particles with different moves for the
+        Pokémon they have out (its moves decide most of what it can do this matchup)."""
+        sid, seen, out = view.foe_species.id, set(), []
+        for _, p in sorted(zip(self.belief.weights, self.belief.particles), key=lambda wp: -wp[0]):
+            key = p.moves.get(sid)
+            if key in seen:
+                continue
+            seen.add(key)
+            out.append(self.belief.determinize(view, p))
+            if len(out) == k:
+                break
+        return out
+
+    def holds(self, view: View, careful: bool = True) -> bool:
+        """Hold a knockout for extra farm now (_Holder): the throw is a sure knockout and they can't
+        throw first or knock it out before it, whatever their moves turn out to be; `careful`, nor
+        switch out. Careful holds are played without rollouts: holding can't be worse."""
+        if not self.hold or view.foe_shields or view.foe_remaining <= 1 or not self.belief.particles:
+            return False
+        if not any(view.mon.energy >= c.energy for c in view.mon.charged):
+            return False
+        self.belief.see(view)
+        return sure_hold(self.likely_battles(view), view.side, careful)
+
     def act(self, view: View) -> tuple[str, int]:
         if self.endgame and not self.oracle:
             dp = self.endgame.player(view, self.belief)
             if dp is not None:
                 return dp.act(view)
+        if self.holds(view):
+            return FAST
         legal = view.legal_actions()
         cands = [a for a in legal if a[0] == "fast" or a[0] == "charged"]
         switches = [a for a in legal if a[0] == "switch"]
@@ -421,6 +523,8 @@ class Planner:
         if len(cands) == 1:
             return FAST
         default = self.default.act(view)
+        if default[0] == "charged" and self.holds(view, careful=False):
+            default = FAST   # hold the knockout unless the rollouts say they'd switch it out
         if default not in cands:
             cands.append(default)
             zs.append(self.z)
@@ -469,12 +573,18 @@ class Planner:
         mine = self._ours(seed)
         if self.rollout_catch and self.switch_at in ("catch", "any"):
             mine = _Catcher(mine, b, self.side, style)
-        return _Farmer(mine, b, self.side) if self.farm_rollouts else mine
+        return self._wrap(mine, b, self.side)
+
+    def _wrap(self, policy, b: Battle, side: int):
+        """Farming down and holding a knockout, for either side in a rollout (farm_rollouts, hold)."""
+        if self.hold:
+            policy = _Holder(policy, b, side)
+        return _Farmer(policy, b, side) if self.farm_rollouts else policy
 
     def _theirs(self, seed: int, style: str, b: Battle):
-        """The opponent in one rollout (farming down when that's plainly right, with farm_rollouts)."""
-        theirs = self._their_policy(seed, style, b)
-        return _Farmer(theirs, b, 1 - self.side) if self.farm_rollouts else theirs
+        """The opponent in one rollout: farming down when that's plainly right (farm_rollouts), and
+        holding a knockout for extra farm (hold), as anyone playing well does, whatever their style."""
+        return self._wrap(self._their_policy(seed, style, b), b, 1 - self.side)
 
     def _their_policy(self, seed: int, style: str, b: Battle):
         """The sampled style, the learned model, or "mirror": the policy this planner itself plays

@@ -27,7 +27,7 @@ from __future__ import annotations
 from .battle import CHARGED, FAST, SWITCH, WAIT, View
 from .gamedata import damage
 from .opponent_model import cheap_big
-from .planner import Planner, _Catcher, _Farmer, _First
+from .planner import Planner, _Catcher, _Farmer, _First, _Holder
 from .policies import Heuristic, Timed
 
 
@@ -101,9 +101,10 @@ class _Blind:
 
 def default_policy(battle, side: int, seed: int, eps: float = 0.0):
     """What both sides play after the decision being solved: credible baits, throw timing, catching,
-    farming down, and shielding blind to which move is coming; with `eps`, a random choice that often."""
+    farming down, holding a knockout for extra farm, and shielding blind to which move is coming;
+    with `eps`, a random choice that often."""
     base = _Catcher(Timed(Heuristic("baiter", eps=eps, seed=seed)), battle, side, "baiter")
-    return _Blind(_Farmer(base, battle, side))
+    return _Blind(_Farmer(_Holder(base, battle, side), battle, side))
 
 
 class Equilibrium(Planner):
@@ -202,6 +203,8 @@ class Equilibrium(Planner):
 
     def act(self, view: View):
         self.belief.see(view)
+        if self.holds(view):
+            return FAST   # holding the knockout is never worse: they can't throw first or get away
         rows = self._my_options(view)
         if len(rows) == 1:
             return rows[0]

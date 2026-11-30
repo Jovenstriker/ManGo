@@ -364,6 +364,93 @@ class PlannerTests(unittest.TestCase):
         self.assertEqual(set(bot.belief.style_posterior()), {"none"})   # no guess at how you play
         self.assertIn(bot.act(b.view(0)), b.view(0).legal_actions())
 
+    def test_holding_a_knockout_for_extra_farm_counts_cmp(self):
+        # Medicham can knock out Registeel now. Holding (one more fast move) is right as long as it's
+        # free to throw by the first turn Registeel could throw; on that turn itself only if it wins
+        # CMP, since both throwing at once, the higher attack goes first. (Lock-On is a 1-turn move,
+        # so its energy sets that turn exactly.)
+        from mango_pomdp.planner import _Holder, first_throw
+        from mango_pomdp.policies import Heuristic
+        b = Battle([[mon("medicham"), mon("azumarill")], [mon("registeel"), mon("swampert")]], seed=0, shields=0)
+        med, azu = b.sides[0].mon, b.sides[1].mon
+        med.energy, azu.hp = max(c.energy for c in med.charged), 1
+        b.sides[1].switch_timer = 90
+        move = med.charged[0]
+        ready = b.turn + med.fast.turns
+        holder = _Holder(Heuristic("baiter", eps=0.0), b, 0)
+        self.assertEqual(Heuristic("baiter", eps=0.0).act(b.view(0))[0], "charged")   # it would throw now
+
+        def energy_for(turn):   # Registeel's energy so its first throw is on that turn
+            return next(e for e in range(100) if (setattr(azu, "energy", e) or first_throw(b, 1)) == turn)
+
+        azu.energy = energy_for(ready)
+        med.atk_stage, azu.atk_stage = 4, 0
+        self.assertTrue(b.wins_cmp(0))
+        self.assertEqual(holder.act(b.view(0)), FAST)      # the tie turn, and it wins CMP: hold
+        med.atk_stage, azu.atk_stage = 0, 4
+        self.assertFalse(b.wins_cmp(0))
+        self.assertFalse(holder.holds(move))               # it loses CMP: throw now
+        azu.energy = energy_for(ready + 1)
+        self.assertTrue(holder.holds(move))                # they're a turn short anyway: hold
+        azu.energy = energy_for(ready - 1)
+        self.assertFalse(holder.holds(move))               # they could throw first
+        azu.energy = 0
+        self.assertTrue(holder.holds(move))
+        b.sides[1].switch_timer = 0
+        self.assertTrue(holder.holds(move))                # they could switch it out, and nobody does
+        self.assertFalse(_Holder(None, b, 0, careful=True).holds(move))
+        b.sides[1].switch_timer = 90
+        med.hp = 1
+        self.assertFalse(holder.holds(move))               # their fast move would knock it out first
+        med.hp = med.max_hp
+        b.sides[1].shields = 1
+        self.assertFalse(holder.holds(move))               # a shield: not a sure knockout
+        b.sides[1].shields = 0
+        b.sides[1].mons[1].hp = 0
+        self.assertFalse(holder.holds(move))               # their last Pokémon: no farm to bank
+
+    def test_both_bots_hold_a_sure_knockout(self):
+        from mango_pomdp.equilibrium import Equilibrium
+        from mango_pomdp.planner import Planner
+        for cls in (Planner, Equilibrium):
+            b = Battle([[mon("medicham"), mon("registeel")], [mon("azumarill"), mon("swampert")]], seed=0, shields=0)
+            bot = cls(gd, prior, rollouts=2, seed=1)
+            bot.start(0)
+            bot.observe(b.log)
+            med, azu = b.sides[0].mon, b.sides[1].mon
+            med.energy, azu.hp = max(c.energy for c in med.charged), 1
+            b.sides[1].switch_timer, bot.belief.counter.switch_ready = 90, 90
+            self.assertEqual(bot.act(b.view(0)), FAST, cls.__name__)   # Azumarill is far from a charged move
+            bot.belief.counter.energy[azu.species.id] = 100              # it could throw now: take the knockout
+            self.assertFalse(bot.holds(b.view(0)))
+            self.assertFalse(bot.holds(b.view(0), careful=False))
+
+    def test_holding_a_knockout_says_nothing_about_their_moves(self):
+        # Azumarill fast moves with 55 counted energy: enough for Ice Beam (55), not Play Rough or
+        # Hydro Pump. Every style would throw a sure knockout, so before, holding read as "no Ice Beam".
+        from mango_pomdp.planner import Planner
+        b = Battle([[mon("medicham"), mon("registeel")], [mon("azumarill"), mon("swampert")]], seed=0, shields=0)
+        bot = Planner(gd, prior, rollouts=2, seed=1)
+        bot.start(0)
+        bot.observe(b.log)
+        ice_beam = lambda: dict(bot.belief.moves_posterior("azumarill"))["ICE_BEAM"]   # noqa: E731
+
+        def hold(turns):
+            bot.belief.counter.energy["azumarill"] = 55
+            for _ in range(turns):
+                n = len(b.log)
+                b.step([Scripted([WAIT] * 4), Scripted()])
+                bot.observe(b.log[n:])
+
+        before = ice_beam()
+        b.sides[0].mon.hp = 30   # Ice Beam knocks Medicham out
+        hold(4)
+        self.assertTrue(any(e.kind == "fast" and e.side == 1 for e in b.log))
+        self.assertAlmostEqual(ice_beam(), before)
+        b.sides[0].mon.hp = b.sides[0].mon.max_hp   # no knockout: holding with Ice Beam in hand is telling
+        hold(4)
+        self.assertLess(ice_beam(), before - 0.1)
+
     def test_the_endgame_plays_the_exact_1v1_solution(self):
         from mango_pomdp.duel import DuelPlayer
         from mango_pomdp.planner import Planner
@@ -1028,6 +1115,29 @@ class ArenaTests(unittest.TestCase):
         self.assertEqual(by.pop("all teams"), 3)
         self.assertEqual(sorted(by.values()), [1, 2])
         self.assertTrue(all("/" in team for team in by))   # shown by its Pokémon
+
+    def test_your_record_is_kept_for_each_bot_and_starts_over_with_new_bots(self):
+        import json
+        import tempfile
+        from pathlib import Path
+        from experiments.arena import BOTS, OPPONENTS, bot_record, load_battles, purge_old_rules
+        d = Path(tempfile.mkdtemp())
+        log, battles = d / "games.jsonl", d / "battles"
+        for seed, opp in ((3, "baiter"), (4, "baiter"), (5, "nuker")):
+            g = self.game(opponent=opp, seed=seed, log=log, battles=battles)
+            g.run()
+        self.assertEqual(g.result["bot_record"]["games"], 1)   # the result shows it against this bot
+        games = lambda: {r["opponent"]: r["games"] for r in bot_record(log)}   # noqa: E731
+        self.assertEqual(set(games()), {k for k in OPPONENTS if k != "blind"})   # every bot, played or not
+        self.assertEqual((games()["baiter"], games()["nuker"], games()["planner-list"]), (2, 1, 0))
+        first = json.loads(log.read_text().splitlines()[0])
+        self.assertEqual(first["bots"], BOTS)
+        with log.open("a") as f:
+            f.write(json.dumps({**first, "bots": BOTS - 1}) + "\n")   # a game against earlier bots
+        self.assertEqual(games()["baiter"], 3)
+        self.assertEqual(purge_old_rules(log, battles), (0, 1))   # it goes from the record
+        self.assertEqual(games()["baiter"], 2)
+        self.assertEqual(len(load_battles(battles)), 3)           # the battles stay: they replay the same
 
     def test_turn_by_turn_a_fast_move_locks_you_out_for_its_whole_length(self):
         import threading

@@ -40,6 +40,7 @@ table.record th, table.record td { text-align: left; padding: 6px 4px; border-bo
 table.record td.num, table.record th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 table.record tr.rgroup td { font-weight: 800; padding-top: 14px; border-bottom: 0; }
 table.record tr.rall td { font-weight: 700; }
+table.record tr.rnone td { color: var(--muted); }
 .help { color: var(--muted); font-size: 12px; margin-top: 14px; }
 
 /* Battle --------------------------------------------------------------------------------- */
@@ -251,7 +252,8 @@ pre.timeline { background: #0b0f18; border-radius: 10px; padding: 10px; font-siz
       <div class="note" id="pace-note" style="margin-top:-6px; font-size:12px; color:var(--muted)"></div>
       <div class="field"><label for="them">Their team</label><select id="them"></select>
         <div class="note">Hidden until each one comes in, as in the game.</div></div>
-      <div class="field"><label for="opponent">Opponent</label><select id="opponent"></select></div>
+      <div class="field"><label for="opponent">Opponent</label><select id="opponent"></select>
+        <div class="note" id="opp-record"></div></div>
       <div class="field"><label for="rollouts">Opponent thinking</label>
         <select id="rollouts"><option value="12">12 rollouts</option><option value="48">48 rollouts</option></select></div>
       <label class="check"><input type="checkbox" id="info" checked>
@@ -261,8 +263,12 @@ pre.timeline { background: #0b0f18; border-radius: 10px; padding: 10px; font-siz
       <button class="primary" id="start">Battle</button>
     </div>
     <div id="record-wrap" class="hidden">
-      <h3 style="margin:22px 0 0">Your record here</h3>
-      <table class="record" id="record"></table>
+      <h3 style="margin:22px 0 0">Your record against each bot</h3>
+      <table class="record" id="bots"></table>
+      <div id="by-team">
+        <h3 style="margin:22px 0 0">By team</h3>
+        <table class="record" id="record"></table>
+      </div>
     </div>
     <p class="help">Turn by turn: F (or tap the field) fast move, W wait a turn, 1 and 2 throw charged moves,
       S and D switch, Enter steps a locked turn. Real time: Space for a fast move, A toggles auto attack, P pauses.
@@ -535,12 +541,35 @@ async function loadSetup() {
   restore("lead");
   fillMoves();
   paceNote();
-  renderRecord(setup.record);
+  renderRecord(setup.record, setup.bots);
+  oppRecord();
 }
-function renderRecord(rows) {
+function rateText(r) {
+  return r.rate == null ? "–" : (r.rate * 100).toFixed(0) + "%" + (r.se != null ? ` ± ${(r.se * 100).toFixed(0)}` : "");
+}
+function wlt(r) { return `${r.wins}-${r.losses}-${r.ties}`; }
+function overGames(r) { return `${(r.rate * 100).toFixed(0)}% over ${r.games} game${r.games > 1 ? "s" : ""}`; }
+function oppRecord() {   // your record against the bot picked, under the picker
+  const r = (setup.bots || []).find((x) => x.opponent === $("#opponent").value);
+  $("#opp-record").textContent = !r ? "" : r.games ? `Your record against it: ${wlt(r)} (${overGames(r)})` : "No games against it yet.";
+}
+function renderRecord(rows, bots) {
+  bots = bots || [];
+  const b = $("#bots");
+  b.innerHTML = "";
+  $("#record-wrap").classList.toggle("hidden", !bots.length);
+  const bh = el("tr");
+  for (const [txt, cls] of [["Bot"], ["Games", "num"], ["W-L-T", "num"], ["Win rate", "num"]]) bh.append(el("th", cls, txt));
+  b.append(bh);
+  for (const r of bots) {   // every bot, played or not
+    const tr = el("tr", r.games ? "" : "rnone");
+    tr.append(el("td", null, r.opponent), el("td", "num", r.games), el("td", "num", r.games ? wlt(r) : "–"), el("td", "num", rateText(r)));
+    b.append(tr);
+  }
+  rows = rows.filter((r) => r.team !== "all teams");   // the totals are in the table above
   const t = $("#record");
   t.innerHTML = "";
-  $("#record-wrap").classList.toggle("hidden", !rows.length);
+  $("#by-team").classList.toggle("hidden", !rows.length);
   if (!rows.length) return;
   const h = el("tr");
   for (const [txt, cls] of [["Your team"], ["Games", "num"], ["W-L-T", "num"], ["Win rate", "num"]]) h.append(el("th", cls, txt));
@@ -884,10 +913,14 @@ function showResult(r) {
       b.append(row);
     }
     const o = el("p"); o.innerHTML = `Opponent: <b>${r.opponent}</b>` + (settings && settings.opponent === "blind" ? " (it was blind)" : ""); b.append(o);
+    if (r.bot_record) {
+      const rec = el("p");
+      rec.innerHTML = `Your record against ${r.opponent}: <b>${wlt(r.bot_record)}</b> (${overGames(r.bot_record)})`;
+      b.append(rec);
+    }
     if (r.record) {
       const rec = el("p");
-      rec.innerHTML = `Your record with this team against it: <b>${r.record.wins}-${r.record.losses}-${r.record.ties}</b> ` +
-        `(${(r.record.rate * 100).toFixed(0)}% over ${r.record.games} game${r.record.games > 1 ? "s" : ""})`;
+      rec.innerHTML = `With this team: <b>${wlt(r.record)}</b> (${overGames(r.record)})`;
       b.append(rec);
     }
     b.append(el("pre", "timeline", r.timeline));
@@ -934,6 +967,7 @@ $("#forfeit").onclick = () => {
 };
 $("#speed").onchange = (e) => press({ do: "speed", x: +e.target.value });
 $("#you").onchange = () => { fillLead(); fillMoves(); };
+$("#opponent").onchange = oppRecord;
 $("#moves-reset").onclick = () => {
   if ($("#you").value === OWN) {
     store.set("own", ownTeam().map(([sid]) => { const d = setup.species[sid].moveset; return [sid, d[0], [...d[1]]]; }));

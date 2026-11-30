@@ -3,7 +3,7 @@
     cd POMDP
     python3 -m experiments.arena              # opens http://127.0.0.1:8228
     python3 -m experiments.arena --phone      # also serves it on your Wi-Fi, to play on your phone
-    python3 -m experiments.arena --record     # your record against each opponent, from your games here
+    python3 -m experiments.arena --record     # your record against each bot, from your games here
 
 The battle runs here, in the same engine the planner plans with. The page only ever gets what your
 screen would show (their bench stays hidden until it comes in), plus, if you leave it on, their
@@ -63,6 +63,11 @@ BATTLES = LOG.parent / "battles"   # one JSON file per finished battle, replayab
 #   2 (2026-11-30): a charged move goes before fast moves in progress, which land right after it
 #   1: fast moves in progress landed first
 RULES = 3
+# The bots' version. Bump it when the bots change enough that your record against them should start
+# over: the arena then clears the record lines from earlier versions when it starts. The saved
+# battles stay, since they hold both sides' decisions and still replay the same.
+#   1 (2026-11-30): the bots hold a knockout for extra farm when they can still throw first (CMP)
+BOTS = 1
 TURN_SECONDS = 0.5
 # The chance the bots give your team being one of PvPoke's top teams: of the 63 teams in your recorded
 # battles, 1 is exactly one and 9 share two Pokémon with one. The rest of the time it's any team.
@@ -406,14 +411,16 @@ class Game:
                    "shield_secs": self.shield_secs,
                    "coach": self.coach is not None, "winner": winner, "left": result["left"],
                    "turns": b.turn, "timeout": result["timeout"], "forfeit": forfeit, "seed": self.seed,
-                   "rules": RULES, "team": [list(m) for m in self.spec],
+                   "rules": RULES, "bots": BOTS, "team": [list(m) for m in self.spec],
                    "battle": saved.name if saved else None}
             with self.log_path.open("a") as f:
                 f.write(json.dumps(row) + "\n")
             key = (self.opponent, team_text(gd, self.spec, self.you_label, self.custom))
             mine = [r for r in record(self.log_path, gd) if (r["opponent"], r["team"]) == key]
+            total = [r for r in bot_record(self.log_path) if r["opponent"] == self.opponent]
             with self.cv:
                 self.result["record"] = mine[0] if mine else None
+                self.result["bot_record"] = total[0] if total and total[0]["games"] else None
                 self.seq += 1
 
     def _sleep(self, secs: float) -> None:
@@ -797,14 +804,43 @@ def _row_team(row: dict, battles: Path | None):
     return None
 
 
+def _games(path: Path | None) -> list[dict]:
+    if path and path.exists():
+        return [json.loads(line) for line in path.read_text().splitlines() if line.strip()]
+    return []
+
+
+def _tally(rs: list[dict]) -> dict:
+    """Games, wins, losses, ties, win rate (a tie counts half) and its standard error."""
+    xs = [{"you": 1.0, "tie": 0.5, "them": 0.0}[r["winner"]] for r in rs]
+    if not xs:
+        return {"games": 0, "wins": 0, "ties": 0, "losses": 0, "rate": None, "se": None}
+    m = sum(xs) / len(xs)
+    se = math.sqrt(sum((x - m) ** 2 for x in xs) / (len(xs) - 1) / len(xs)) if len(xs) > 1 else None
+    return {"games": len(xs), "wins": xs.count(1.0), "ties": xs.count(0.5), "losses": xs.count(0.0), "rate": m, "se": se}
+
+
+def bot_record(path: Path | None = LOG) -> list[dict]:
+    """Your record against each bot, all your teams together: one row for every bot you can pick
+    (none for "blind", whose games count for the bot it turned out to be), even with no games yet,
+    then "<bot> (blind)" for the blind games against each."""
+    rows = _games(path)
+    names = [k for k in OPPONENTS if k != "blind"]
+    names += sorted({f"{r['opponent']} (blind)" for r in rows if r.get("blind")})
+    names += sorted({r["opponent"] for r in rows} - set(names))   # a bot no longer offered
+    out = []
+    for name in names:
+        rs = [r for r in rows if r["opponent"] == name or (r.get("blind") and f"{r['opponent']} (blind)" == name)]
+        out.append({"opponent": name, **_tally(rs)})
+    return out
+
+
 def record(path: Path | None = LOG, gd=None) -> list[dict]:
     """Per opponent (the real one, for blind games) and team you played: games, wins, losses, ties,
     win rate (a tie counts half) and its standard error, then all your teams together for each
     opponent ("team": "all teams"). Blind games are also counted on their own. Without `gd`, teams
-    are shown by label."""
-    rows = []
-    if path and path.exists():
-        rows = [json.loads(line) for line in path.read_text().splitlines() if line.strip()]
+    are shown by label. `bot_record` has the totals for every bot."""
+    rows = _games(path)
     battles = path.parent / "battles" if path else None
     groups: dict[tuple[str, str], list[dict]] = {}
     for r in rows:
@@ -814,13 +850,8 @@ def record(path: Path | None = LOG, gd=None) -> list[dict]:
         for name in names:
             groups.setdefault((name, team), []).append(r)
             groups.setdefault((name, "all teams"), []).append(r)
-    out = []
-    for (name, team), rs in sorted(groups.items(), key=lambda kv: (kv[0][0], kv[0][1] == "all teams", kv[0][1])):
-        xs = [{"you": 1.0, "tie": 0.5, "them": 0.0}[r["winner"]] for r in rs]
-        m = sum(xs) / len(xs)
-        se = math.sqrt(sum((x - m) ** 2 for x in xs) / (len(xs) - 1) / len(xs)) if len(xs) > 1 else None
-        out.append({"opponent": name, "team": team, "games": len(xs), "wins": xs.count(1.0), "ties": xs.count(0.5),
-                    "losses": xs.count(0.0), "rate": m, "se": se})
+    out = [{"opponent": name, "team": team, **_tally(rs)}
+           for (name, team), rs in sorted(groups.items(), key=lambda kv: (kv[0][0], kv[0][1] == "all teams", kv[0][1]))]
     # "All teams" only when you've played that opponent with more than one team.
     teams_per = {}
     for r in out:
@@ -831,7 +862,8 @@ def record(path: Path | None = LOG, gd=None) -> list[dict]:
 
 def purge_old_rules(log: Path | None = LOG, battles: Path | None = BATTLES) -> tuple[int, int]:
     """Deletes the saved battles and record lines from earlier battle rules (RULES), so your record
-    and what the bot learns from only hold games played under the rules it has now. Returns how
+    and what the bot learns from only hold games played under the rules it has now, and the record
+    lines from earlier bots (BOTS), so your record is against the bots as they are now. Returns how
     many battles and games went."""
     gone_battles = gone_games = 0
     if battles and battles.exists():
@@ -845,7 +877,8 @@ def purge_old_rules(log: Path | None = LOG, battles: Path | None = BATTLES) -> t
                 gone_battles += 1
     if log and log.exists():
         lines = [line for line in log.read_text().splitlines() if line.strip()]
-        keep = [line for line in lines if json.loads(line).get("rules", 1) == RULES]
+        keep = [line for line in lines
+                if json.loads(line).get("rules", 1) == RULES and json.loads(line).get("bots", 0) == BOTS]
         gone_games = len(lines) - len(keep)
         if gone_games:
             log.write_text("".join(line + "\n" for line in keep))
@@ -857,6 +890,12 @@ def print_record(path: Path = LOG) -> None:
     if not rs:
         print(f"No games yet ({path}).")
         return
+    bots = [r for r in bot_record(path) if r["games"]]
+    print(f"{'bot':<26}{'games':>6}{'W-L-T':>10}   your win rate")
+    for r in bots:
+        se = f" ± {r['se']:.2f}" if r["se"] is not None else ""
+        print(f"{r['opponent']:<26}{r['games']:>6}{r['wins']:>4}-{r['losses']}-{r['ties']:<4}  {r['rate']:.2f}{se}")
+    print()
     width = max(len(r["team"]) for r in rs)
     print(f"{'opponent':<22}{'your team':<{width + 2}}{'games':>6}{'W-L-T':>10}   your win rate")
     for r in rs:
@@ -894,7 +933,8 @@ class Arena:
                 moves[m] = move_info(gd.moves[m])
         return {"mine": teams("mine"), "pvpoke": teams("pvpoke"), "faced": teams("faced"),
                 "species": species, "moves": moves,
-                "opponents": [{"value": k, "text": v} for k, v in OPPONENTS.items()], "record": record(self.log, gd)}
+                "opponents": [{"value": k, "text": v} for k, v in OPPONENTS.items()], "record": record(self.log, gd),
+                "bots": bot_record(self.log)}
 
     def new(self, msg: dict) -> None:
         gd = self.gd
@@ -1017,9 +1057,12 @@ def main():
     ap.add_argument("--log", type=Path, default=LOG, help=f"where finished games go (default {LOG})")
     args = ap.parse_args()
     battles, games = purge_old_rules(args.log, args.log.parent / "battles")
-    if battles or games:
+    if battles:
         print(f"Battle rules {RULES}: deleted {battles} saved battles and {games} games from earlier rules. "
               "Your record starts over.")
+    elif games:
+        print(f"Bots version {BOTS}: cleared {games} games against earlier bots from your record, which starts "
+              "over. The saved battles stay.")
     if args.record:
         print_record(args.log)
         return

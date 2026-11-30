@@ -921,6 +921,35 @@ current planner: the equilibrium bot plays its baiter-like default most of the t
 of the styles the planner models, so the planner reads it well. Shielding blind costs it about 1
 point. How it does against you only your games can tell.
 
+## Holding a knockout for extra farm (CMP)
+
+What you and other top players do: when your charged move would knock out their Pokémon for sure
+(no shields left, not their last), keep fast moving until the last turn you can still throw first,
+banking energy for your next matchup while theirs goes down with their Pokémon. "First" counts
+charge move priority (CMP): when both throw on the same turn, the higher attack goes first, and a
+knocked-out Pokémon's move is canceled, so the player who wins CMP can wait until the very turn
+they could throw. The engine already resolved CMP that way (`Battle.wins_cmp`); no player used it.
+
+In your 19 arena games, replayed: you had 58 chances to hold a knockout safely (they couldn't
+throw first, and their fast moves couldn't knock you out before your throw) and held 49. In 20
+of those the bot could have switched out to save its Pokémon; it never did. The bot had 8 such
+chances and held once.
+
+Now (`planner._Holder`, `sure_hold`):
+- **Both sides in every play-out hold**, the planner's and the equilibrium bot's alike, since that's
+  playing well, not a style. So the bot expects you to hold, and reads your energy and throw
+  timing that way.
+- **The bot holds itself.** When the hold is safe on each of the likeliest versions of your side
+  (your moves decide when you can first throw) and you can't switch out, it holds without
+  rollouts: holding can't be worse there. When you could switch out, holding is its default and the
+  rollouts decide.
+- **Holding a knockout tells the belief nothing.** Every style throws a sure knockout, so before,
+  your fast moving with a knockout in hand read as "they don't have that move".
+
+Bot against bot, the planner with holds scored 0.522 ± 0.023 against the same planner without them
+(150 pairs of listed teams × 2 sides, 12 rollouts): about even, within one standard error. A hold
+banks a few energy for the next matchup, which decides a game only now and then.
+
 ## Playing against the planner
 
 `python3 -m experiments.play` is a 3v3 battle in the terminal: you play one side, and the
@@ -993,8 +1022,12 @@ takes about 100 games against each.
 
 Finished games go to `data/local/arena/games.jsonl`, which is local only. Each game and saved
 battle carries the battle rules it was played under (`arena.RULES`). When the rules change, the
-arena deletes the ones from earlier rules when it starts, and your record starts over. The setup screen and
-`python3 -m experiments.arena --record` show your record against each opponent. **Forfeit**
+arena deletes the ones from earlier rules when it starts, and your record starts over. Each game
+also carries the bots' version (`arena.BOTS`): when the bots change enough, bumping it clears your
+record against the earlier ones, and the saved battles stay (they hold both sides' decisions, so
+they still replay the same). The setup screen shows your record against each bot, every one of
+them, played or not, then by team, and your record against the bot you pick under the picker;
+`python3 -m experiments.arena --record` prints the same. **Forfeit**
 ends a battle as a loss, which counts in your record, and saves it like any other. ✕ leaves without
 counting or saving it.
 

@@ -399,6 +399,11 @@ class Battle:
 
     # Internals ------------------------------------------------------------------------------
 
+    def wins_cmp(self, s: int) -> bool:
+        """Whether side s's charged move goes first when both throw on the same turn (CMP: the
+        higher attack, buffs included). Equal attack is a coin flip, which nobody can count on."""
+        return self._attack_stat(s) > self._attack_stat(1 - s)
+
     def _attack_stat(self, s: int) -> float:
         mon = self.sides[s].mon
         return mon.species.atk * stage_multiplier(mon.atk_stage)

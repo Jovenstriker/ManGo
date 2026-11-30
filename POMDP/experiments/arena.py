@@ -253,6 +253,7 @@ class Game:
         if mine is None and not spec:
             raise ValueError("a team you built needs its Pokémon and moves")
         spec = [tuple(m) for m in spec] if spec else list(gd.teams[mine].spec)
+        self.spec = spec   # your team in its own order, for the record
         self.custom = mine is None or tuple(spec) != tuple(gd.teams[mine].spec)
         self.you_label = label(gd, mine) if mine is not None else "own"
         self.ours = rotate(spec, lead)
@@ -383,14 +384,14 @@ class Game:
         if self.battles_dir:
             self.battles_dir.mkdir(parents=True, exist_ok=True)
             saved = self.battles_dir / f"{stamp}-{self.seed}.json"
-            record = {"version": 1, "rules": RULES, "format": FORMAT, "time": stamp, "you": self.you_label,
+            battle = {"version": 1, "rules": RULES, "format": FORMAT, "time": stamp, "you": self.you_label,
                       "lead": self.lead,
                       "them": label(gd, self.theirs), "opponent": self.opponent, "mode": self.mode,
                       "rollouts": self.rollouts, "teams": [[list(m) for m in self.ours],
                                                            [list(m) for m in gd.teams[self.theirs].spec]],
                       "seed": self.seed, "winner": winner, "forfeit": forfeit, "turns": b.turn,
                       "decisions": self.decisions}
-            saved.write_text(json.dumps(record))
+            saved.write_text(json.dumps(battle))
         if self.log_path:
             self.log_path.parent.mkdir(parents=True, exist_ok=True)
             row = {"time": time.strftime("%Y-%m-%d %H:%M:%S"), "you": self.you_label, "lead": self.lead,
@@ -399,10 +400,15 @@ class Game:
                    "shield_secs": self.shield_secs,
                    "coach": self.coach is not None, "winner": winner, "left": result["left"],
                    "turns": b.turn, "timeout": result["timeout"], "forfeit": forfeit, "seed": self.seed,
-                   "rules": RULES,
+                   "rules": RULES, "team": [list(m) for m in self.spec],
                    "battle": saved.name if saved else None}
             with self.log_path.open("a") as f:
                 f.write(json.dumps(row) + "\n")
+            key = (self.opponent, team_text(gd, self.spec, self.you_label, self.custom))
+            mine = [r for r in record(self.log_path, gd) if (r["opponent"], r["team"]) == key]
+            with self.cv:
+                self.result["record"] = mine[0] if mine else None
+                self.seq += 1
 
     def _sleep(self, secs: float) -> None:
         """Waits `secs` of unpaused time, or returns at once when not pacing (tests)."""
@@ -680,11 +686,23 @@ class Game:
 
     def _likely_moves(self, view: View):
         """(what you've seen of it, fast move, two charged moves) ManGo expects the Pokémon they
-        have in to run: the ones you've seen, then PvPoke's moveset for it, then its most used."""
+        have in to run: the ones you've seen; then the moveset it runs most on the teams their team
+        comes from (PvPoke's top teams, or the ones you faced), among those that fit what you've
+        seen; then PvPoke's moveset for it, then its most used."""
         gd, sp = self.gd, view.foe_species
         seen = view.foe_seen().get(sp.id, {"fast": None, "charged": set()})
-        fast = seen["fast"] or gd.moves.get(sp.moveset[0]) or gd.moves[movepool(gd, sp.id)[0][0]]
-        order = sorted(seen["charged"]) + [m for m in sp.moveset[1:]] + movepool(gd, sp.id)[1]
+        source = gd.teams[self.theirs].source
+        weights: dict = {}
+        for t in gd.teams:
+            if t.source != source:
+                continue
+            for sid, f, cs in t.spec:
+                if sid == sp.id and (not seen["fast"] or f == seen["fast"].id) and seen["charged"] <= set(cs):
+                    weights[f, tuple(cs)] = weights.get((f, tuple(cs)), 0.0) + max(t.usage, 1e-4)
+        listed_fast, listed_charged = max(weights, key=weights.get) if weights else (None, ())
+        fast = seen["fast"] or gd.moves.get(listed_fast) or gd.moves.get(sp.moveset[0]) \
+            or gd.moves[movepool(gd, sp.id)[0][0]]
+        order = sorted(seen["charged"]) + list(listed_charged) + list(sp.moveset[1:]) + movepool(gd, sp.id)[1]
         picked: list[str] = []
         for m in order:
             if m in gd.moves and m not in picked:
@@ -756,25 +774,53 @@ class Game:
 
 # Your record ----------------------------------------------------------------------------------
 
-def record(path: Path | None = LOG) -> list[dict]:
-    """Per opponent (the real one, for blind games): games, wins, losses, ties, win rate (a tie
-    counts half) and its standard error. Blind games are also counted on their own."""
+def team_text(gd, spec, label_: str, custom: bool) -> str:
+    """Your team as the record shows it: its label and its Pokémon, in team order."""
+    names = " / ".join(gd.species[sid].name for sid, _, _ in spec)
+    return (f"{label_}: " if label_ != "own" else "your own: ") + names + (" (your moves)" if custom and label_ != "own" else "")
+
+
+def _row_team(row: dict, battles: Path | None):
+    """A record line's team in its own order: saved with it, or from its battle (undoing the lead)."""
+    if row.get("team"):
+        return row["team"]
+    if battles and row.get("battle") and (battles / row["battle"]).exists():
+        lead = json.loads((battles / row["battle"]).read_text())["teams"][0]
+        k = row.get("lead", 1)
+        return lead[1:k] + [lead[0]] + lead[k:]
+    return None
+
+
+def record(path: Path | None = LOG, gd=None) -> list[dict]:
+    """Per opponent (the real one, for blind games) and team you played: games, wins, losses, ties,
+    win rate (a tie counts half) and its standard error, then all your teams together for each
+    opponent ("team": "all teams"). Blind games are also counted on their own. Without `gd`, teams
+    are shown by label."""
     rows = []
     if path and path.exists():
         rows = [json.loads(line) for line in path.read_text().splitlines() if line.strip()]
-    groups: dict[str, list[dict]] = {}
+    battles = path.parent / "battles" if path else None
+    groups: dict[tuple[str, str], list[dict]] = {}
     for r in rows:
-        groups.setdefault(r["opponent"], []).append(r)
-        if r.get("blind"):
-            groups.setdefault(f"{r['opponent']} (blind)", []).append(r)
+        spec = _row_team(r, battles) if gd is not None else None
+        team = team_text(gd, spec, r.get("you", "?"), r.get("custom", False)) if spec else r.get("you", "?")
+        names = [r["opponent"]] + ([f"{r['opponent']} (blind)"] if r.get("blind") else [])
+        for name in names:
+            groups.setdefault((name, team), []).append(r)
+            groups.setdefault((name, "all teams"), []).append(r)
     out = []
-    for name, rs in sorted(groups.items()):
+    for (name, team), rs in sorted(groups.items(), key=lambda kv: (kv[0][0], kv[0][1] == "all teams", kv[0][1])):
         xs = [{"you": 1.0, "tie": 0.5, "them": 0.0}[r["winner"]] for r in rs]
         m = sum(xs) / len(xs)
         se = math.sqrt(sum((x - m) ** 2 for x in xs) / (len(xs) - 1) / len(xs)) if len(xs) > 1 else None
-        out.append({"opponent": name, "games": len(xs), "wins": xs.count(1.0), "ties": xs.count(0.5),
+        out.append({"opponent": name, "team": team, "games": len(xs), "wins": xs.count(1.0), "ties": xs.count(0.5),
                     "losses": xs.count(0.0), "rate": m, "se": se})
-    return out
+    # "All teams" only when you've played that opponent with more than one team.
+    teams_per = {}
+    for r in out:
+        if r["team"] != "all teams":
+            teams_per[r["opponent"]] = teams_per.get(r["opponent"], 0) + 1
+    return [r for r in out if r["team"] != "all teams" or teams_per.get(r["opponent"], 0) > 1]
 
 
 def purge_old_rules(log: Path | None = LOG, battles: Path | None = BATTLES) -> tuple[int, int]:
@@ -801,14 +847,16 @@ def purge_old_rules(log: Path | None = LOG, battles: Path | None = BATTLES) -> t
 
 
 def print_record(path: Path = LOG) -> None:
-    rs = record(path)
+    rs = record(path, gamedata.use(FORMAT))
     if not rs:
         print(f"No games yet ({path}).")
         return
-    print(f"{'opponent':<28}{'games':>6}{'W-L-T':>10}   your win rate")
+    width = max(len(r["team"]) for r in rs)
+    print(f"{'opponent':<22}{'your team':<{width + 2}}{'games':>6}{'W-L-T':>10}   your win rate")
     for r in rs:
         se = f" ± {r['se']:.2f}" if r["se"] is not None else ""
-        print(f"{r['opponent']:<28}{r['games']:>6}{r['wins']:>4}-{r['losses']}-{r['ties']:<4}  {r['rate']:.2f}{se}")
+        print(f"{r['opponent']:<22}{r['team']:<{width + 2}}{r['games']:>6}{r['wins']:>4}-{r['losses']}-{r['ties']:<4}"
+              f"  {r['rate']:.2f}{se}")
 
 
 # The web server -------------------------------------------------------------------------------
@@ -840,7 +888,7 @@ class Arena:
                 moves[m] = move_info(gd.moves[m])
         return {"mine": teams("mine"), "pvpoke": teams("pvpoke"), "faced": teams("faced"),
                 "species": species, "moves": moves,
-                "opponents": [{"value": k, "text": v} for k, v in OPPONENTS.items()], "record": record(self.log)}
+                "opponents": [{"value": k, "text": v} for k, v in OPPONENTS.items()], "record": record(self.log, gd)}
 
     def new(self, msg: dict) -> None:
         gd = self.gd

@@ -814,10 +814,17 @@ class ArenaTests(unittest.TestCase):
         sp = view.foe_species
         likely = g._likely(view)
         self.assertEqual(likely["energy"], 0)
-        self.assertEqual(likely["fast"]["name"], mega.moves[sp.moveset[0]].name)   # nothing seen: PvPoke's moveset
+        # Nothing seen: the moveset it runs most on PvPoke's top teams (where their team comes from).
+        weights = {}
+        for team in mega.teams:
+            for sid, f, cs in team.spec:
+                if team.source == "pvpoke" and sid == sp.id:
+                    weights[f, cs] = weights.get((f, cs), 0) + max(team.usage, 1e-4)
+        f0, cs0 = max(weights, key=weights.get)
+        self.assertEqual(likely["fast"]["name"], mega.moves[f0].name)
         self.assertFalse(likely["fast"]["seen"])
-        self.assertEqual([c["name"] for c in likely["charged"]], [mega.moves[m].name for m in sp.moveset[1:]])
-        fast = mega.moves[sp.moveset[0]]
+        self.assertEqual([c["name"] for c in likely["charged"]], [mega.moves[m].name for m in cs0])
+        fast = mega.moves[f0]
         for c in likely["charged"]:
             self.assertFalse(c["ready"])
             self.assertEqual(c["fast"], -(-c["energy"] // fast.energy_gain))
@@ -864,7 +871,7 @@ class ArenaTests(unittest.TestCase):
         g.battle = Battle([build_team(mega, g.ours), build_team(mega, list(mega.teams[g.theirs].spec))], seed=1)
         view = g.battle.view(0)
         sp = view.foe_species
-        likely = [mega.moves[m] for m in sp.moveset[1:]]
+        likely = g._likely_moves(view)[2]
         prompt = g._shield_prompt(view)
         self.assertFalse({"move", "type", "damage"} & set(prompt))
         # Nothing counted yet: it could be either of the moves ManGo expects.
@@ -873,8 +880,8 @@ class ArenaTests(unittest.TestCase):
         g.counter.energy[sp.id] = cheap.energy
         if max(m.energy for m in likely) > cheap.energy:   # only the one they can afford
             self.assertEqual([c["name"] for c in g._shield_prompt(view)["could_be"]], [cheap.name])
-        thrown = mega.moves[sp.moveset[1]]
-        for real in [m for m, _ in sp.charged_usage if m in mega.moves and m not in sp.moveset[1:]][:1]:
+        thrown = likely[0]
+        for real in [m for m, _ in sp.charged_usage if m in mega.moves and m not in [x.id for x in likely]][:1]:
             # A move ManGo doesn't expect: the prompt can't name it.
             self.assertNotIn(mega.moves[real].name, json.dumps(g._shield_prompt(view)))
         self.assertNotIn("could_be", self.game(info=False)._shield_prompt(view))
@@ -893,11 +900,46 @@ class ArenaTests(unittest.TestCase):
         (battles / "old.json").write_text(json.dumps({**old, "rules": RULES - 1}))
         with log.open("a") as f:
             f.write(json.dumps({"opponent": "baiter", "winner": "you"}) + "\n")   # no rules: the first ones
-        self.assertEqual(record(log)[0]["games"], 3)
+        games = lambda: sum(r["games"] for r in record(log) if r["team"] != "all teams")   # noqa: E731
+        self.assertEqual(games(), 3)
         self.assertEqual(purge_old_rules(log, battles), (1, 1))
         self.assertEqual(len(load_battles(battles)), 2)
-        self.assertEqual(record(log)[0]["games"], 2)
+        self.assertEqual(games(), 2)
         self.assertEqual(purge_old_rules(log, battles), (0, 0))   # nothing left to delete
+
+    def test_a_listed_cramorant_is_expected_to_run_dive_not_pvpokes_surf(self):
+        # PvPoke's moveset for Cramorant is Surf and Fly (45 energy: 6 Pecks), but on its top teams it
+        # runs Dive (40: 5 Pecks), which is what came at you.
+        from experiments.arena import Game
+        pool = mega.team_pool("pvpoke")
+        k = next(k for k in pool if any(sid == "cramorant" and "DIVE" in cs for sid, _, cs in mega.teams[k].spec))
+        mine = next(x for x in pool if x != k)
+        g = Game(mega, TeamPrior(mega), mine, k, mode="realtime", log=None, battles=None, pace=False)
+        spec = list(mega.teams[k].spec)
+        spec = [m for m in spec if m[0] == "cramorant"] + [m for m in spec if m[0] != "cramorant"]   # it leads
+        g.battle = Battle([build_team(mega, g.ours), build_team(mega, spec)], seed=1)
+        charged = g._likely(g.battle.view(0))["charged"]
+        self.assertIn("Dive", [c["name"] for c in charged])
+        dive = next(c for c in charged if c["name"] == "Dive")
+        peck = mega.moves["PECK"]
+        self.assertEqual(dive["fast"], -(-40 // peck.energy_gain))
+
+    def test_the_record_is_kept_by_the_team_you_played(self):
+        import tempfile
+        from pathlib import Path
+        from experiments.arena import record
+        log = Path(tempfile.mkdtemp()) / "games.jsonl"
+        for seed, mine in ((3, 24), (4, 24), (5, 25)):
+            g = self.game(seed=seed, log=log)
+            g = type(g)(mega, TeamPrior(mega), mega.team_pool("pvpoke")[mine], g.theirs, opponent="baiter",
+                        mode="realtime", shield_secs=0, replace_secs=0, seed=seed, log=log, battles=None, pace=False)
+            g.run()
+            self.assertEqual(g.result["record"]["opponent"], "baiter")
+        rows = record(log, mega)
+        by = {r["team"]: r["games"] for r in rows}
+        self.assertEqual(by.pop("all teams"), 3)
+        self.assertEqual(sorted(by.values()), [1, 2])
+        self.assertTrue(all("/" in team for team in by))   # shown by its Pokémon
 
     def test_turn_by_turn_a_fast_move_locks_you_out_for_its_whole_length(self):
         import threading

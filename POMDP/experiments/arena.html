@@ -37,7 +37,9 @@ h1 { font-size: 22px; margin: 8px 0 2px; }
 .secondary { background: var(--panel-2); border: 1px solid var(--line); border-radius: 12px; padding: 12px; font-weight: 600; }
 table.record { width: 100%; border-collapse: collapse; font-size: 13px; margin-top: 6px; }
 table.record th, table.record td { text-align: left; padding: 6px 4px; border-bottom: 1px solid var(--line); }
-table.record td.num, table.record th.num { text-align: right; font-variant-numeric: tabular-nums; }
+table.record td.num, table.record th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+table.record tr.rgroup td { font-weight: 800; padding-top: 14px; border-bottom: 0; }
+table.record tr.rall td { font-weight: 700; }
 .help { color: var(--muted); font-size: 12px; margin-top: 14px; }
 
 /* Battle --------------------------------------------------------------------------------- */
@@ -541,11 +543,16 @@ function renderRecord(rows) {
   $("#record-wrap").classList.toggle("hidden", !rows.length);
   if (!rows.length) return;
   const h = el("tr");
-  for (const [txt, cls] of [["Opponent"], ["Games", "num"], ["W-L-T", "num"], ["Win rate", "num"]]) h.append(el("th", cls, txt));
-  t.append(h);
+  for (const [txt, cls] of [["Your team"], ["Games", "num"], ["W-L-T", "num"], ["Win rate", "num"]]) h.append(el("th", cls, txt));
+  let opponent = null;
   for (const r of rows) {
-    const tr = el("tr");
-    tr.append(el("td", null, r.opponent), el("td", "num", r.games), el("td", "num", `${r.wins}-${r.losses}-${r.ties}`),
+    if (r.opponent !== opponent) {   // one block per opponent
+      opponent = r.opponent;
+      const g = el("tr", "rgroup"), td = el("td", null, `Against ${r.opponent}`);
+      td.colSpan = 4; g.append(td); t.append(g); t.append(h.cloneNode(true));
+    }
+    const tr = el("tr", r.team === "all teams" ? "rall" : "");
+    tr.append(el("td", null, r.team), el("td", "num", r.games), el("td", "num", `${r.wins}-${r.losses}-${r.ties}`),
       el("td", "num", (r.rate * 100).toFixed(0) + "%" + (r.se != null ? ` ± ${(r.se * 100).toFixed(0)}` : "")));
     t.append(tr);
   }
@@ -877,6 +884,12 @@ function showResult(r) {
       b.append(row);
     }
     const o = el("p"); o.innerHTML = `Opponent: <b>${r.opponent}</b>` + (settings && settings.opponent === "blind" ? " (it was blind)" : ""); b.append(o);
+    if (r.record) {
+      const rec = el("p");
+      rec.innerHTML = `Your record with this team against it: <b>${r.record.wins}-${r.record.losses}-${r.record.ties}</b> ` +
+        `(${(r.record.rate * 100).toFixed(0)}% over ${r.record.games} game${r.record.games > 1 ? "s" : ""})`;
+      b.append(rec);
+    }
     b.append(el("pre", "timeline", r.timeline));
     const c = el("div", "choices two");
     const again = el("button", "primary", "Rematch"), back = el("button", "secondary", "Setup");

@@ -250,12 +250,8 @@ pre.timeline { background: #0b0f18; border-radius: 10px; padding: 10px; font-siz
       <div class="field"><label for="them">Their team</label><select id="them"></select>
         <div class="note">Hidden until each one comes in, as in the game.</div></div>
       <div class="field"><label for="opponent">Opponent</label><select id="opponent"></select></div>
-      <div class="row2">
-        <div class="field"><label for="shield">Shield timer</label>
-          <select id="shield"><option value="4">4 s, real time</option><option value="8">8 s, real time</option><option value="none">No limit</option></select></div>
-        <div class="field"><label for="rollouts">Opponent thinking</label>
-          <select id="rollouts"><option value="12">12 rollouts</option><option value="48">48 rollouts</option></select></div>
-      </div>
+      <div class="field"><label for="rollouts">Opponent thinking</label>
+        <select id="rollouts"><option value="12">12 rollouts</option><option value="48">48 rollouts</option></select></div>
       <label class="check"><input type="checkbox" id="info" checked>
         <span>ManGo info<small>Their energy counted from their moves, and the damage each move would do.</small></span></label>
       <label class="check"><input type="checkbox" id="coach">
@@ -569,7 +565,6 @@ function readSettings() {
     mode: kind === "turns" ? "turns" : "realtime",
     step_secs: kind === "turns" ? (value === "step" ? "step" : +value) : 0.4,
     speed: kind === "rt" ? +value : 1,
-    shield_secs: $("#shield").value === "none" ? "none" : +$("#shield").value,
     rollouts: +$("#rollouts").value, info: $("#info").checked, coach: $("#coach").checked,
     moves: readMoves(), team: readTeam(),
   };

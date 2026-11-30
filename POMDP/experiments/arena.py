@@ -15,8 +15,8 @@ a 5-turn move and the next 4 turns play out without you, as in the game, unless 
 interrupts it. Shield prompts and picks after a faint wait for you.
 
 In real time, a turn goes by every half second, with a pause after each charged move, a shield
-prompt with a time limit, and a pick after a faint. Tap (or Space) for a fast move, or leave auto
-attack on; charged moves fire when your fast move finishes.
+prompt that waits for your answer, and a pick after a faint with a time limit. Tap (or Space) for a
+fast move, or leave auto attack on; charged moves fire when your fast move finishes.
 
 Either way, switching right after a charged move is a free (0-turn) switch.
 
@@ -229,7 +229,7 @@ class Game:
 
     def __init__(self, gd, prior, mine: int, theirs: int, lead: int = 1, opponent: str = "planner-list",
                  rollouts: int = 12, mode: str = "turns", step_secs: float | None = 0.4, speed: float = 1.0,
-                 shield_secs: float | None = 4.0, replace_secs: float | None = 10.0, coach: bool = False,
+                 shield_secs: float | None = None, replace_secs: float | None = 10.0, coach: bool = False,
                  info: bool = True, seed: int | None = None, log: Path | None = LOG,
                  battles: Path | None = BATTLES, pace: bool = True, spec=None):
         """Turn by turn, `step_secs` is how long each turn you're locked out of is shown (None: until
@@ -859,7 +859,6 @@ class Arena:
         lead, rollouts = int(msg.get("lead") or 1), int(msg.get("rollouts") or 12)
         if lead not in (1, 2, 3) or not 1 <= rollouts <= 256:
             raise ValueError("lead is 1 to 3, rollouts 1 to 256")
-        shield = msg.get("shield_secs", 4.0)
         step = msg.get("step_secs", 0.4)
         if own:
             spec = own_team(gd, msg.get("team"))
@@ -871,7 +870,6 @@ class Arena:
                     mode=msg.get("mode") or "turns",
                     step_secs=None if step in (None, "step") else min(3.0, max(0.0, float(step))),
                     speed=min(2.0, max(0.1, float(msg.get("speed") or 1.0))),
-                    shield_secs=None if shield in (None, 0, "none") else float(shield),
                     coach=bool(msg.get("coach")), info=bool(msg.get("info", True)), log=self.log,
                     battles=self.battles)
         with self.lock:

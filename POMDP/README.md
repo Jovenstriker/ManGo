@@ -875,8 +875,7 @@ turn they register, charged moves, shields, switches and faints, and any fast mo
 
 **In real time**, the battle runs in this engine at the game's pace:
 - a turn every half second, and a pause after each charged move;
-- a shield prompt with a time limit (4 or 8 seconds, or none), which lets the hit through when it
-  runs out;
+- a shield prompt that waits for your answer, as it does turn by turn;
 - a pick after a faint, with its own timer.
 
 Tap the field (or Space) for a fast move, or leave Auto on to keep fast moving. A charged move you

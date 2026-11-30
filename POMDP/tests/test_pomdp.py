@@ -880,6 +880,25 @@ class ArenaTests(unittest.TestCase):
         self.assertNotIn("could_be", self.game(info=False)._shield_prompt(view))
         self.assertTrue(thrown.name)
 
+    def test_new_rules_delete_the_records_from_earlier_ones(self):
+        import json
+        import tempfile
+        from pathlib import Path
+        from experiments.arena import RULES, load_battles, purge_old_rules, record
+        d = Path(tempfile.mkdtemp())
+        log, battles = d / "games.jsonl", d / "battles"
+        for seed in (3, 4):
+            self.game(opponent="baiter", seed=seed, log=log, battles=battles).run()
+        old = load_battles(battles)[0]
+        (battles / "old.json").write_text(json.dumps({**old, "rules": RULES - 1}))
+        with log.open("a") as f:
+            f.write(json.dumps({"opponent": "baiter", "winner": "you"}) + "\n")   # no rules: the first ones
+        self.assertEqual(record(log)[0]["games"], 3)
+        self.assertEqual(purge_old_rules(log, battles), (1, 1))
+        self.assertEqual(len(load_battles(battles)), 2)
+        self.assertEqual(record(log)[0]["games"], 2)
+        self.assertEqual(purge_old_rules(log, battles), (0, 0))   # nothing left to delete
+
     def test_turn_by_turn_a_fast_move_locks_you_out_for_its_whole_length(self):
         import threading
         import time

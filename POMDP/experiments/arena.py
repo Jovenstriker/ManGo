@@ -57,6 +57,8 @@ PAGE = Path(__file__).with_name("arena.html")
 LOG = Path(__file__).resolve().parents[1] / "data" / "local" / "arena" / "games.jsonl"
 BATTLES = LOG.parent / "battles"   # one JSON file per finished battle, replayable
 # The battle rules a saved battle was played under; replays and training need the same rules.
+# Bump it whenever the rules change: the arena then deletes the saved battles and record lines
+# from earlier rules when it starts (purge_old_rules), so everything starts over.
 #   3 (2026-11-30): every charged move also takes 10 s off both switch timers
 #   2 (2026-11-30): a charged move goes before fast moves in progress, which land right after it
 #   1: fast moves in progress landed first
@@ -397,6 +399,7 @@ class Game:
                    "shield_secs": self.shield_secs,
                    "coach": self.coach is not None, "winner": winner, "left": result["left"],
                    "turns": b.turn, "timeout": result["timeout"], "forfeit": forfeit, "seed": self.seed,
+                   "rules": RULES,
                    "battle": saved.name if saved else None}
             with self.log_path.open("a") as f:
                 f.write(json.dumps(row) + "\n")
@@ -774,6 +777,29 @@ def record(path: Path | None = LOG) -> list[dict]:
     return out
 
 
+def purge_old_rules(log: Path | None = LOG, battles: Path | None = BATTLES) -> tuple[int, int]:
+    """Deletes the saved battles and record lines from earlier battle rules (RULES), so your record
+    and what the bot learns from only hold games played under the rules it has now. Returns how
+    many battles and games went."""
+    gone_battles = gone_games = 0
+    if battles and battles.exists():
+        for path in sorted(battles.glob("*.json")):
+            try:
+                rules = json.loads(path.read_text()).get("rules", 1)
+            except (OSError, ValueError):
+                continue
+            if rules != RULES:
+                path.unlink()
+                gone_battles += 1
+    if log and log.exists():
+        lines = [line for line in log.read_text().splitlines() if line.strip()]
+        keep = [line for line in lines if json.loads(line).get("rules", 1) == RULES]
+        gone_games = len(lines) - len(keep)
+        if gone_games:
+            log.write_text("".join(line + "\n" for line in keep))
+    return gone_battles, gone_games
+
+
 def print_record(path: Path = LOG) -> None:
     rs = record(path)
     if not rs:
@@ -938,6 +964,10 @@ def main():
     ap.add_argument("--record", action="store_true", help="print your record here and exit")
     ap.add_argument("--log", type=Path, default=LOG, help=f"where finished games go (default {LOG})")
     args = ap.parse_args()
+    battles, games = purge_old_rules(args.log, args.log.parent / "battles")
+    if battles or games:
+        print(f"Battle rules {RULES}: deleted {battles} saved battles and {games} games from earlier rules. "
+              "Your record starts over.")
     if args.record:
         print_record(args.log)
         return

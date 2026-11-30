@@ -918,7 +918,9 @@ The **blind** opponent picks the rollout planner or POMCP at random and names it
 That's a way to compare them by playing them yourself. Telling a 10-point gap in win rate apart
 takes about 100 games against each.
 
-Finished games go to `data/local/arena/games.jsonl`, which is local only. The setup screen and
+Finished games go to `data/local/arena/games.jsonl`, which is local only. Each game and saved
+battle carries the battle rules it was played under (`arena.RULES`). When the rules change, the
+arena deletes the ones from earlier rules when it starts, and your record starts over. The setup screen and
 `python3 -m experiments.arena --record` show your record against each opponent. **Forfeit**
 ends a battle as a loss, which counts in your record, and saves it like any other. ✕ leaves without
 counting or saving it.

@@ -184,6 +184,23 @@ def custom_spec(gd, spec, moves) -> list[tuple[str, str, tuple[str, ...]]]:
     return out
 
 
+def twin(gd, sid: str) -> str | None:
+    """The same Pokémon's shadow form, or a shadow's regular form, if the game data has it."""
+    alt = sid.removesuffix("_shadow") if sid.endswith("_shadow") else sid + "_shadow"
+    return alt if alt in gd.species and all(movepool(gd, alt)) else None
+
+
+def listed_team(gd, spec, team) -> list[tuple[str, str, tuple[str, ...]]]:
+    """A listed team with your changes, [[species, fast, [charged...]], ...] in team order: each
+    Pokémon as listed or its shadow (or regular) form, with moves from that form's movepool."""
+    if not isinstance(team, list) or len(team) != len(spec) or not all(isinstance(t, list) and len(t) == 3 for t in team):
+        raise ValueError("pick moves for each Pokémon on the team")
+    for (sid, _, _), t in zip(spec, team):
+        if t[0] not in (sid, twin(gd, sid)):
+            raise ValueError(f"{gd.species[sid].name} can only be swapped for its shadow or regular form")
+    return custom_spec(gd, [(t[0], None, ()) for t in team], [[t[1], t[2]] for t in team])
+
+
 def own_team(gd, team) -> list[tuple[str, str, tuple[str, ...]]]:
     """A team you built: [[species, fast, [charged, charged?]], ...], three different species (by
     Pokédex number, so not a Pokémon and its shadow or regional form), each with moves from its
@@ -787,7 +804,8 @@ class Arena:
                 continue
             default = [sp.moveset[0] if sp.moveset[0] in fast else fast[0],
                        [m for m in sp.moveset[1:] if m in charged][:2] or charged[:1]]
-            species[sid] = {"name": sp.name, "dex": sp.dex, "fast": fast, "charged": charged, "moveset": default}
+            species[sid] = {"name": sp.name, "dex": sp.dex, "fast": fast, "charged": charged, "moveset": default,
+                            "twin": twin(gd, sid)}
             for m in fast + charged:
                 moves[m] = move_info(gd.moves[m])
         return {"mine": teams("mine"), "pvpoke": teams("pvpoke"), "faced": teams("faced"),
@@ -815,6 +833,8 @@ class Arena:
         step = msg.get("step_secs", 0.4)
         if own:
             spec = own_team(gd, msg.get("team"))
+        elif msg.get("team"):
+            spec = listed_team(gd, gd.teams[mine].spec, msg["team"])
         else:
             spec = custom_spec(gd, gd.teams[mine].spec, msg["moves"]) if msg.get("moves") else None
         game = Game(gd, self.prior, mine, theirs, lead=lead, opponent=opponent, rollouts=rollouts, spec=spec,

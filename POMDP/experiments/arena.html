@@ -189,7 +189,10 @@ table.record td.num, table.record th.num { text-align: right; font-variant-numer
   background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 6px 8px; }
 .mrow .sprite { width: 44px; height: 44px; grid-row: span 2; }
 .mrow .mname { font-weight: 700; font-size: 14px; }
-.mrow select.species { font-weight: 700; font-size: 14px; padding: 5px 6px; }
+.mrow select.species { font-weight: 700; font-size: 14px; padding: 5px 6px; flex: 1; min-width: 0; }
+.mhead { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.field .shadow-box { margin: 0; text-transform: none; letter-spacing: normal; display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: var(--muted); white-space: nowrap; cursor: pointer; }
+.field .shadow-box input { width: 16px; height: 16px; margin: 0; accent-color: #a855f7; }
 .mrow .msel { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
 .mrow select { width: 100%; min-width: 0; background: var(--panel-2); border: 1px solid var(--line); border-radius: 8px; padding: 6px 4px; font-size: 12px; }
 .linkbtn { background: none; border: 0; color: var(--accent); font-size: 12px; padding: 6px 0 0; text-decoration: underline; cursor: pointer; }
@@ -408,10 +411,29 @@ function ownTeam() {   // the team you built, or a copy of the first listed team
   if (Array.isArray(t) && t.length === 3 && t.every((m) => Array.isArray(m) && setup.species[m[0]])) return t;
   return (setup.mine[0] || setup.pvpoke[0]).spec.map(([sid, fast, charged]) => [sid, fast, [...charged]]);
 }
-function members(value) {
-  if (value === OWN) return ownTeam().map(([sid]) => setup.species[sid].name);
-  for (const k of ["mine", "pvpoke", "faced"]) { const t = setup[k].find((x) => x.value === value); if (t) return t.members; }
-  return [];
+function members(value) { return editedTeam(value).map(([sid]) => setup.species[sid].name); }
+function runs(sid, f, cs) {   // whether that form can run those moves
+  const sp = setup.species[sid];
+  return !!sp && sp.fast.includes(f) && cs.length > 0 && cs.every((c) => sp.charged.includes(c));
+}
+function editedTeam(value) {   // the team with your changes: your own, or a listed one with your moves and forms
+  if (value === OWN) return ownTeam();
+  const saved = (store.get("moves") || {})[value];
+  return teamSpec(value).map(([sid, fast, charged], i) => {
+    const s = saved && saved[i];
+    const [sid2, f, cs] = !s ? [sid, fast, charged] : s.length === 3 ? s : [sid, s[0], s[1]];   // older saves: no form
+    return (sid2 === sid || sid2 === setup.species[sid].twin) && runs(sid2, f, cs) ? [sid2, f, [...cs]] : [sid, fast, [...charged]];
+  });
+}
+function saveTeam(team) {
+  if ($("#you").value === OWN) { store.set("own", team); return; }
+  const all = store.get("moves") || {}; all[$("#you").value] = team; store.set("moves", all);
+}
+function swapForm(i, sid) {   // shadow or not, keeping the moves the other form can run
+  const team = readTeam(), [, f, cs] = team[i], sp = setup.species[sid];
+  const kept = cs.filter((c) => sp.charged.includes(c));
+  team[i] = [sid, sp.fast.includes(f) ? f : sp.moveset[0], kept.length ? kept : [...sp.moveset[1]]];
+  saveTeam(team); fillMoves(); fillLead();
 }
 function teamSpec(value) {
   if (value === OWN) return ownTeam();
@@ -424,29 +446,36 @@ function moveOption(sel, id, fast) {
 }
 function fillMoves() {
   const ed = $("#moves-editor"), team = $("#you").value, own = team === OWN;
-  const saved = own ? null : (store.get("moves") || {})[team];
   ed.innerHTML = "";
   if (!speciesByName) speciesByName = Object.keys(setup.species).sort((a, b) => setup.species[a].name.localeCompare(setup.species[b].name));
-  const spec = teamSpec(team);
-  spec.forEach(([sid, fast, charged], i) => {
-    const sp = setup.species[sid], mine = saved && saved[i];
-    const ok = mine && sp.fast.includes(mine[0]) && mine[1].length && mine[1].every((c) => sp.charged.includes(c));
-    const [f0, cs] = ok ? mine : [fast, charged];
-    const row = el("div", "mrow"), sels = el("div", "msel");
+  const spec = editedTeam(team);
+  spec.forEach(([sid, f0, cs], i) => {
+    const sp = setup.species[sid];
+    const row = el("div", "mrow"), sels = el("div", "msel"), head = el("div", "mhead");
+    row.dataset.sid = sid;
     if (own) {   // pick the Pokémon too; a new one starts with PvPoke's moves for it
       const pick = el("select", "species");
       pick.setAttribute("aria-label", `Pokémon ${i + 1}`);
       speciesByName.forEach((id) => option(pick, id, setup.species[id].name));
       pick.value = sid;
       pick.onchange = () => {
-        const t = ownTeam(), d = setup.species[pick.value].moveset;
+        const t = readTeam(), d = setup.species[pick.value].moveset;
         t[i] = [pick.value, d[0], [...d[1]]];
-        store.set("own", t); fillMoves(); fillLead();
+        saveTeam(t); fillMoves(); fillLead();
       };
-      row.append(sprite(sid, sp.dex), pick);
+      head.append(pick);
     } else {
-      row.append(sprite(sid, sp.dex), el("div", "mname", sp.name));
+      head.append(el("div", "mname", sp.name));
     }
+    if (sp.twin) {   // the data has this Pokémon's shadow form (or, for a shadow, its regular one)
+      const box = el("label", "shadow-box"), cb = el("input");
+      cb.type = "checkbox"; cb.checked = sid.endsWith("_shadow");
+      cb.onchange = () => swapForm(i, sp.twin);
+      box.append(cb, "Shadow");
+      box.title = "Shadow: 20% more attack, 17% less defense";
+      head.append(box);
+    }
+    row.append(sprite(sid, sp.dex), head);
     const f = el("select"), c1 = el("select"), c2 = el("select");
     f.setAttribute("aria-label", `${sp.name}'s fast move`);
     c1.setAttribute("aria-label", `${sp.name}'s first charged move`);
@@ -467,7 +496,7 @@ function fillMoves() {
     : new Set(dex).size < 3 ? "Two of these are the same species. A team needs three different ones."
     : "Any three different species, each with the moves PvPoke's data has for it.";
   $("#moves-note").classList.toggle("ko", own && new Set(dex).size < 3);
-  $("#moves-reset").textContent = own ? "Give each one PvPoke's moves" : "Back to this team's own moves";
+  $("#moves-reset").textContent = own ? "Give each one PvPoke's moves" : "Back to this team as listed";
 }
 function readMoves() {
   return [...document.querySelectorAll("#moves-editor .mrow")].map((r) => {
@@ -475,17 +504,11 @@ function readMoves() {
     return [f.value, [c1.value, c2.value].filter(Boolean)];
   });
 }
-function readTeam() {   // your own team: [species, fast, [charged...]] for each row
-  const spec = teamSpec($("#you").value);
-  return readMoves().map(([f, cs], i) => {
-    const pick = document.querySelectorAll("#moves-editor .mrow")[i].querySelector("select.species");
-    return [pick ? pick.value : spec[i][0], f, cs];
-  });
+function readTeam() {   // the team in the editor: [species, fast, [charged...]] for each row
+  const rows = [...document.querySelectorAll("#moves-editor .mrow")];
+  return readMoves().map(([f, cs], i) => [rows[i].dataset.sid, f, cs]);
 }
-function saveMoves() {
-  if ($("#you").value === OWN) { store.set("own", readTeam()); return; }
-  const all = store.get("moves") || {}; all[$("#you").value] = readMoves(); store.set("moves", all);
-}
+function saveMoves() { saveTeam(readTeam()); }
 function fillLead() {
   const sel = $("#lead"), keep = sel.value;
   sel.innerHTML = "";
@@ -548,7 +571,7 @@ function readSettings() {
     speed: kind === "rt" ? +value : 1,
     shield_secs: $("#shield").value === "none" ? "none" : +$("#shield").value,
     rollouts: +$("#rollouts").value, info: $("#info").checked, coach: $("#coach").checked,
-    moves: readMoves(), team: $("#you").value === OWN ? readTeam() : undefined,
+    moves: readMoves(), team: readTeam(),
   };
 }
 async function start(s) {
@@ -906,7 +929,7 @@ $("#you").onchange = () => { fillLead(); fillMoves(); };
 $("#moves-reset").onclick = () => {
   if ($("#you").value === OWN) {
     store.set("own", ownTeam().map(([sid]) => { const d = setup.species[sid].moveset; return [sid, d[0], [...d[1]]]; }));
-  } else {
+  } else {   // the team as listed: its own forms and moves
     const all = store.get("moves") || {}; delete all[$("#you").value]; store.set("moves", all);
   }
   fillMoves();

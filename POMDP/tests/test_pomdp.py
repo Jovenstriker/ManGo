@@ -740,6 +740,37 @@ class ArenaTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             own_team(mega, [["missingno", "X", ["Y"]]] + picks[:2])
 
+    def test_a_listed_pokemon_can_be_made_shadow_if_the_data_has_that_form(self):
+        from experiments.arena import Arena, listed_team, twin
+        pool = mega.team_pool("pvpoke")
+        k, i = next((k, i) for k in pool for i, (sid, _, _) in enumerate(mega.teams[k].spec) if twin(mega, sid))
+        spec = mega.teams[k].spec
+        sid = spec[i][0]
+        other = twin(mega, sid)
+        self.assertEqual(twin(mega, other), sid)
+        setup = Arena(mega, TeamPrior(mega), log=None, battles=None).setup()
+        self.assertEqual(setup["species"][sid]["twin"], other)
+        d = setup["species"][other]["moveset"]
+        team = [[s, f, list(cs)] for s, f, cs in spec]
+        team[i] = [other, d[0], d[1]]
+        ours = listed_team(mega, spec, team)
+        self.assertEqual(ours[i][0], other)
+        g = type(self.game())(mega, TeamPrior(mega), k, pool[0] if pool[0] != k else pool[1], spec=ours,
+                              mode="realtime", log=None, battles=None, pace=False)
+        self.assertTrue(g.custom)
+        b = Battle([build_team(mega, g.ours), build_team(mega, list(mega.teams[g.theirs].spec))], seed=1)
+        mon = next(m for m in b.sides[0].mons if m.species.id == other)
+        regular, shadow = (mega.species[sid], mega.species[other]) if other.endswith("_shadow") else \
+            (mega.species[other], mega.species[sid])
+        self.assertGreater(shadow.atk, regular.atk)   # shadows hit harder
+        self.assertLess(shadow.def_, regular.def_)    # and take more
+        self.assertEqual(mon.species.id, other)
+        stranger = next(s for s in mega.species if s not in (sid, other) and all(m for m in setup["species"].get(s, {}).get("fast", [])))
+        bad = [list(t) for t in team]
+        bad[i] = [stranger, setup["species"][stranger]["moveset"][0], setup["species"][stranger]["moveset"][1]]
+        with self.assertRaises(ValueError):   # only the same Pokémon's other form
+            listed_team(mega, spec, bad)
+
     def test_mango_info_shows_their_likely_moves_and_how_far_off_they_are(self):
         g = self.game()
         g.battle = Battle([build_team(mega, g.ours), build_team(mega, list(mega.teams[g.theirs].spec))], seed=1)

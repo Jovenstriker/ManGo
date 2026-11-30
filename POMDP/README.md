@@ -897,6 +897,9 @@ The setup screen also picks:
 - **its moves:** a fast move and one or two charged moves for each Pokémon. They come from the
   moves PvPoke's data says people run, kept at 3% of its battles or more, plus its recommended
   moveset; the server checks them. Your picks are remembered per team and saved with the battle;
+- **shadow or not:** a Shadow box on each Pokémon whose other form is in the game data (51 of the
+  161 regular species have their shadow there) swaps it for that form: 20% more attack, 17% less
+  defense, and the moves that form runs;
 - **your lead;**
 - **their team:** a random top team, a random one you faced, or a given one;
 - **the opponent:** any of the planners or heuristic styles.

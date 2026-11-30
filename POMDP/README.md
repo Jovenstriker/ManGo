@@ -891,7 +891,9 @@ That's a way to compare them by playing them yourself. Telling a 10-point gap in
 takes about 100 games against each.
 
 Finished games go to `data/local/arena/games.jsonl`, which is local only. The setup screen and
-`python3 -m experiments.arena --record` show your record against each opponent.
+`python3 -m experiments.arena --record` show your record against each opponent. **Forfeit**
+ends a battle as a loss, which counts in your record, and saves it like any other. ✕ leaves without
+counting or saving it.
 
 Each finished battle is also saved whole, in `data/local/arena/battles/` (local only): both teams,
 the seed, and every decision both sides made, in order. Since the engine is deterministic given

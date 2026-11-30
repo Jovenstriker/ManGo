@@ -128,13 +128,14 @@ class _Scripted:
 def replay(gd, record: dict, hook=None) -> Battle:
     """The battle in an arena record, played again from its seed and both sides' decisions. The
     engine is deterministic given those, so it comes out the same. `hook(kind, battle, side,
-    choice[, move])` is called just before each decision takes effect, with the battle as it was."""
+    choice[, move])` is called just before each decision takes effect, with the battle as it was.
+    A forfeited battle is played up to the last turn that finished before the forfeit."""
     teams = [[(sid, fast, tuple(charged)) for sid, fast, charged in team] for team in record["teams"]]
     b = Battle([build_team(gd, teams[0]), build_team(gd, teams[1])], seed=record["seed"])
     players = [_Scripted(s, record["decisions"], hook) for s in (0, 1)]
     for p in players:
         p.b = b
-    b.play(players)
+    b.play(players, max_turns=record["turns"] if record.get("forfeit") else 10_000)
     return b
 
 
@@ -228,7 +229,7 @@ class Game:
                                      # doesn't send one press to two decisions
         # What the page shows.
         self.phase = "countdown"
-        self.paused = self.stopped = False
+        self.paused = self.stopped = self.forfeited = False
         self.prompt: dict | None = None
         self.answer = None
         self.snap: dict = {}
@@ -253,6 +254,9 @@ class Game:
         try:
             self._run()
         except Quit:
+            if self.forfeited and self.battle is not None:
+                self._finish(self.battle, forfeit=True)
+                return
             with self.cv:
                 self.phase = "quit"
                 self.prompt = None
@@ -309,12 +313,14 @@ class Game:
                 pause += FAINT_PAUSE
         self._finish(b)
 
-    def _finish(self, b: Battle) -> None:
+    def _finish(self, b: Battle, forfeit: bool = False) -> None:
+        """The result, the line in games.jsonl, and the whole battle. A forfeit is a loss; its
+        battle ends at the last turn that finished, which is what `replay` plays back."""
         gd = self.gd
-        winner = {0: "you", 1: "them", -1: "tie"}[b.winner]
+        winner = "them" if forfeit else {0: "you", 1: "them", -1: "tie"}[b.winner]
         result = {
-            "winner": winner,
-            "text": {"you": "You win!", "them": "You lose.", "tie": "A tie."}[winner],
+            "winner": winner, "forfeit": forfeit, "turn": b.turn,
+            "text": "You forfeited." if forfeit else {"you": "You win!", "them": "You lose.", "tie": "A tie."}[winner],
             "their_team": [gd.species[s].name for s in gd.teams[self.theirs].species],
             "their_mons": [{"id": s, "dex": gd.species[s].dex, "name": gd.species[s].name}
                            for s in gd.teams[self.theirs].species],
@@ -322,7 +328,7 @@ class Game:
             "opponent": self.opponent,
             "timeline": render(b, ("You", "Them")),
             "left": [b.sides[0].remaining(), b.sides[1].remaining()],
-            "timeout": b.clock >= TIME_LIMIT_TURNS,
+            "timeout": not forfeit and b.clock >= TIME_LIMIT_TURNS,
         }
         with self.cv:
             self.result, self.phase, self.prompt, self.hint = result, "over", None, None
@@ -336,7 +342,8 @@ class Game:
                       "them": label(gd, self.theirs), "opponent": self.opponent, "mode": self.mode,
                       "rollouts": self.rollouts, "teams": [[list(m) for m in self.ours],
                                                            [list(m) for m in gd.teams[self.theirs].spec]],
-                      "seed": self.seed, "winner": winner, "turns": b.turn, "decisions": self.decisions}
+                      "seed": self.seed, "winner": winner, "forfeit": forfeit, "turns": b.turn,
+                      "decisions": self.decisions}
             saved.write_text(json.dumps(record))
         if self.log_path:
             self.log_path.parent.mkdir(parents=True, exist_ok=True)
@@ -345,7 +352,7 @@ class Game:
                    "rollouts": self.rollouts, "mode": self.mode, "speed": self.speed, "custom": self.custom,
                    "shield_secs": self.shield_secs,
                    "coach": self.coach is not None, "winner": winner, "left": result["left"],
-                   "turns": b.turn, "timeout": result["timeout"], "seed": self.seed,
+                   "turns": b.turn, "timeout": result["timeout"], "forfeit": forfeit, "seed": self.seed,
                    "battle": saved.name if saved else None}
             with self.log_path.open("a") as f:
                 f.write(json.dumps(row) + "\n")
@@ -531,6 +538,8 @@ class Game:
                 self.speed = min(2.0, max(0.1, float(msg["x"])))
             elif do == "quit":
                 self.stopped = True
+            elif do == "forfeit" and self.phase in ("countdown", "play"):
+                self.forfeited = self.stopped = True
             self.seq += 1
             self.cv.notify_all()
 

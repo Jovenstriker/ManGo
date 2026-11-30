@@ -271,7 +271,8 @@ pre.timeline { background: #0b0f18; border-radius: 10px; padding: 10px; font-siz
         <option value="1">1×</option><option value="0.75">0.75×</option><option value="0.5">0.5×</option><option value="0.25">0.25×</option>
       </select>
       <button class="icon" id="pause" aria-label="Pause">❚❚</button>
-      <button class="icon" id="quit" aria-label="Quit">✕</button>
+      <button class="icon" id="forfeit" title="Forfeit: counts as a loss, and the battle is saved">Forfeit</button>
+      <button class="icon" id="quit" aria-label="Quit" title="Leave without counting this battle">✕</button>
     </div>
 
     <div class="card foe" id="foe-card">
@@ -549,6 +550,7 @@ function render(s) {
   $("#opp").textContent = (turns ? `turn ${s.turn} · ` : "") + `vs ${s.opponent}`;
   $("#opp").title = s.opponent_note || "";
   for (const id of ["#speed", "#pause", "#auto"]) $(id).classList.toggle("hidden", turns);
+  $("#forfeit").classList.toggle("hidden", !["countdown", "play"].includes(s.phase));
   $("#acts").classList.toggle("hidden", !turns);
   for (const id of ["#acts", "#charged", "#lower"]) $(id).classList.toggle("lockdim", turns && !act);
   $("#keys").textContent = turns ? "F fast · W wait · 1 2 charged · S D switch · Enter next turn"
@@ -789,7 +791,8 @@ function showResult(r) {
     const b = $("#box"); b.innerHTML = "";
     const h = el("h2", r.winner === "you" ? "result-win" : r.winner === "them" ? "result-lose" : "", r.text);
     b.append(h);
-    b.append(el("p", null, `${r.left[0]} left on your side, ${r.left[1]} on theirs` + (r.timeout ? ", on time." : ".")));
+    b.append(el("p", null, (r.forfeit ? `Forfeited on turn ${r.turn}, with ` : "") +
+      `${r.left[0]} left on your side, ${r.left[1]} on theirs` + (r.timeout ? ", on time." : ".")));
     const t = el("p"); t.innerHTML = `Their team (${r.their_label}): <b>${r.their_team.join(" / ")}</b>`; b.append(t);
     if (r.their_mons) {
       const row = el("div", "result-team");
@@ -835,7 +838,10 @@ $("#waitbtn").onclick = waitTurn;
 $("#next").addEventListener("pointerdown", (e) => { e.stopPropagation(); e.preventDefault(); nextTurn(); });
 $("#pace").onchange = paceNote;
 $("#pause").onclick = () => press({ do: "pause", on: !S.paused });
-$("#quit").onclick = () => { if (S.phase === "over" || confirm("Quit this battle?")) press({ do: "quit" }); };
+$("#quit").onclick = () => { if (S.phase === "over" || confirm("Leave this battle? It won't count or be saved.")) press({ do: "quit" }); };
+$("#forfeit").onclick = () => {
+  if (confirm("Forfeit this battle? It counts as a loss, and the battle so far is saved.")) press({ do: "forfeit" });
+};
 $("#speed").onchange = (e) => press({ do: "speed", x: +e.target.value });
 $("#you").onchange = () => { fillLead(); fillMoves(); };
 $("#moves-reset").onclick = () => {

@@ -703,6 +703,38 @@ class ArenaTests(unittest.TestCase):
         self.assertTrue(all(c["ready"] and c["fast"] == 0 for c in g._likely(view)["charged"]))
         self.assertIsNone(self.game(info=False)._snap(view)["foe"]["likely"])
 
+    def test_a_forfeit_is_a_saved_loss_that_replays(self):
+        import tempfile
+        import time
+        from pathlib import Path
+        from experiments.arena import load_battles, record, replay
+        d = Path(tempfile.mkdtemp())
+        g = self.game(mode="turns", step_secs=0.001, pace=True, battles=d, log=d / "games.jsonl")
+        th = g.start_thread()
+        asks = 0
+        deadline = time.time() + 30
+        while asks < 6 and time.time() < deadline:   # play a few turns, then give up
+            st = g.state()
+            if st.get("prompt"):
+                p = st["prompt"]
+                g.press({"do": "shield", "on": False} if p["kind"] == "shield"
+                        else {"do": "replace", "i": p["options"][0]["i"]})
+            elif st.get("choosing") and st.get("ask", 0) > asks:
+                asks = st["ask"]
+                g.press({"do": "fast"})
+            time.sleep(0.001)
+        g.press({"do": "forfeit"})
+        th.join(10)
+        st = g.state()
+        self.assertEqual(st["phase"], "over", st["error"])
+        self.assertTrue(st["result"]["forfeit"])
+        self.assertEqual(st["result"]["winner"], "them")
+        (rec,) = load_battles(d)
+        self.assertTrue(rec["forfeit"])
+        self.assertEqual(replay(mega, rec).turn, rec["turns"])
+        (row,) = record(d / "games.jsonl")
+        self.assertEqual((row["games"], row["losses"]), (1, 1))
+
     def test_turn_by_turn_a_fast_move_locks_you_out_for_its_whole_length(self):
         import threading
         import time

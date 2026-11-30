@@ -611,6 +611,19 @@ What it shows:
   0.18, and it loses to the styles planner head to head, because it no longer recognizes
   simpler opponents.
 
+### Learning from the games you play against it
+
+`python3 -m experiments.opponent_model --arena` also fits on the battles you played in the arena.
+Each one is replayed exactly from its record. Every decision you made becomes a case, read off the
+battle as it was at that moment, so there's no rebuilding from screen reads as with Battle Turns.
+To the bot you're the opponent, so this teaches its learned opponent how you play.
+
+`--arena-side bot` learns from the bot's own decisions instead, and `--arena-side both` from both.
+The cross-validation report covers the combined cases, and the refitted model is saved where the
+planners load it. Only the planners that weigh the learned opponent use it: `planner-mixed`,
+`planner-list-mixed` and `pomcp-list-mixed`. Restart the arena to play against the refitted model.
+Running it again without `--arena` refits on the recordings alone.
+
 ## Top players, from a tournament stream
 
 The Pokémon GO Day 2 stream of the 2027 Gdańsk Regional Championships shows both players'
@@ -871,6 +884,12 @@ takes about 100 games against each.
 
 Finished games go to `data/local/arena/games.jsonl`, which is local only. The setup screen and
 `python3 -m experiments.arena --record` show your record against each opponent.
+
+Each finished battle is also saved whole, in `data/local/arena/battles/` (local only): both teams,
+the seed, and every decision both sides made, in order. Since the engine is deterministic given
+those, `arena.replay` plays the battle again exactly, and a test checks the replay's timeline
+matches. That's what lets the bot learn from the games you play against it: see the next
+section's `--arena`.
 
 ## Layout
 

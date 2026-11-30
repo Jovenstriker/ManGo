@@ -22,6 +22,13 @@ the held-out log loss and accuracy of:
 Then it fits on everything and saves the model to data/local/opponent_model.json, which the
 planner's "learned" opponent uses. Both the cases and the model come from your recordings, so
 they stay local.
+
+With --arena it also learns from the battles you played against the bot in experiments.arena
+(data/local/arena/battles/): each one is replayed exactly from its record, and every decision you
+made becomes a case on the battle as it was then. To the bot you're the opponent, so this teaches
+its learned opponent how you play. --arena-side bot (or both) uses the bot's own decisions instead
+(or as well). The planners that weigh the learned opponent (planner-mixed, planner-list-mixed,
+pomcp-list-mixed, ...) use the refitted model in any process started after it's saved.
 """
 from __future__ import annotations
 
@@ -116,15 +123,68 @@ def cases(gd, battles):
     return out
 
 
-def _pick_row(bid, b, chosen):
-    """A pick among the Pokémon behind side 1's active one. The styles take the best matchup."""
-    side, foe = b.sides[1], b.sides[0].mon
+def _pick_row(bid, b, chosen, s=1):
+    """A pick among the Pokémon behind side s's active one. The styles take the best matchup."""
+    side, foe = b.sides[s], b.sides[1 - s].mon
     options = side.bench()
     score = [matchup(side.mons[i], side.mons[i].hp, foe.species, foe.hp,
                      {"fast": foe.fast, "charged": {c.id for c in foe.charged}}) for i in options]
     best = max(range(len(options)), key=lambda k: score[k])
     styles = [EPS / len(options) + (1 - EPS) * (k == best) for k in range(len(options))]
-    return (bid, "pick", [features_pick(b, 1, i) for i in options], options.index(chosen), None, styles)
+    return (bid, "pick", [features_pick(b, s, i) for i in options], options.index(chosen), None, styles)
+
+
+def arena_cases(gd, records, sides=(0,)):
+    """Rows like `cases`, from battles played in the arena (experiments.arena records): every
+    decision side 0 (you) or side 1 (the bot) made, on the battle replayed to that exact moment.
+    A free turn counts as a switch case when a switch was possible, and as a throw case when the
+    cheaper charged move was affordable and they didn't switch; a fast move or a wait is a hold."""
+    from experiments.arena import replay
+    out = []
+    for rec in records:
+        bid = "arena-" + rec["id"]
+
+        def hook(kind, b, s, choice, move=None):
+            if s not in sides:
+                return
+            side, other = b.sides[s], b.sides[1 - s]
+            mon, foe = side.mon, other.mon
+            if kind == "shield":
+                if side.shields == 0 or mon.form == "disguised":
+                    return
+                full = damage(move, foe.species, mon.species, foe.atk_stage, mon.def_stage)
+                ctx = ShieldContext(mon.hp, mon.max_hp, full, side.shields)
+                p = sum(shield_prob(st, ctx, EPS) for st in STYLES) / len(STYLES)
+                out.append((bid, "shield", features_shield(b, s, move), int(choice), None, [1 - p, p]))
+            elif kind == "replace":
+                if len(side.bench()) >= 2 and choice in side.bench():
+                    out.append(_pick_row(bid, b, choice, s))
+            else:
+                what, arg = choice
+                view = b.view(s)
+                if view.can_switch:
+                    fires = [Heuristic(st, eps=0.0).switch_choice(view) is not None for st in STYLES]
+                    out.append((bid, "switch", features_switch(b, s), int(what == "switch"), None, fires))
+                    if what == "switch" and len(side.bench()) >= 2:
+                        out.append(_pick_row(bid, b, arg, s))
+                order = cheap_big(mon)
+                if what == "switch" or order is None:
+                    return
+                mask = allowed_throws(mon)
+                label = 0 if what != "charged" else (1 if arg == order[0] else 2)
+                if not mask[1] or not mask[label]:
+                    return
+                ctx = ThrowContext(mon.species, mon.charged, mon.energy, mon.atk_stage, foe.species, foe.hp,
+                                   foe.def_stage, other.shields)
+                styles = [0.0, 0.0, 0.0]
+                for st in STYLES:
+                    q = throw_probs(st, ctx, EPS)
+                    for k, o in enumerate((None, order[0], order[1])):
+                        styles[k] += q.get(o, 0.0) / len(STYLES)
+                out.append((bid, "throw", features_throw(b, s), label, mask, _renorm(styles, mask)))
+
+        replay(gd, rec, hook)
+    return out
 
 
 def _renorm(p, mask):
@@ -178,16 +238,28 @@ def main():
     ap.add_argument("--turns", type=Path, default=TURNS)
     ap.add_argument("--folds", type=int, default=5)
     ap.add_argument("--l2", type=float, default=1.0)
+    ap.add_argument("--arena", action="store_true", help="also learn from your battles against the bot in the arena")
+    ap.add_argument("--arena-side", choices=("you", "bot", "both"), default="you",
+                    help="whose decisions in the arena battles to learn from (default: yours)")
     args = ap.parse_args()
     gd = gamedata.use(FORMAT)
     battles = [b for b in load(gd, args.turns) if b.seen == 3 and not b.misread]
     data = cases(gd, battles)
+    print(f"Your opponents' decisions in {len({r[0] for r in data})} recorded battles: "
+          + ", ".join(f"{sum(r[1] == k for r in data)} {k}" for k in KINDS) + ".")
+    if args.arena:
+        from experiments.arena import BATTLES, load_battles
+        records = [r for r in load_battles() if r.get("format", FORMAT) == FORMAT]
+        sides = {"you": (0,), "bot": (1,), "both": (0, 1)}[args.arena_side]
+        more = arena_cases(gd, records, sides)
+        who = {"you": "Your", "bot": "The bot's", "both": "Both sides'"}[args.arena_side]
+        print(f"{who} decisions in {len(records)} arena battles ({BATTLES.relative_to(BATTLES.parents[3])}): "
+              + ", ".join(f"{sum(r[1] == k for r in more)} {k}" for k in KINDS) + ".")
+        data += more
     ids = sorted({r[0] for r in data})
     random.Random(0).shuffle(ids)
     fold = {bid: k % args.folds for k, bid in enumerate(ids)}
-    print(f"Your opponents' decisions in {len(ids)} battles: "
-          + ", ".join(f"{sum(r[1] == k for r in data)} {k}" for k in KINDS)
-          + f". {args.folds}-fold cross-validation by battle.\n")
+    print(f"{args.folds}-fold cross-validation by battle.\n")
 
     names = {"shield": ("no", "yes"), "throw": CHOICES, "switch": ("stay", "switch")}
     for kind in KINDS:

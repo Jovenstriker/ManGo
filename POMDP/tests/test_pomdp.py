@@ -577,7 +577,8 @@ class ArenaTests(unittest.TestCase):
         mine = pool[24]
         ours = set(mega.teams[mine].species)
         theirs = next(k for k in pool if k != mine and not ours & set(mega.teams[k].species))
-        opts = dict(opponent="baiter", mode="realtime", shield_secs=0, replace_secs=0, seed=3, log=None, pace=False)
+        opts = dict(opponent="baiter", mode="realtime", shield_secs=0, replace_secs=0, seed=3, log=None, battles=None,
+                    pace=False)
         opts.update(kw)
         return Game(mega, TeamPrior(mega), mine, theirs, **opts)
 
@@ -634,6 +635,31 @@ class ArenaTests(unittest.TestCase):
         g.battle.sides[0].switch_timer = 10
         g.press({"do": "switch", "i": 1})               # the switch timer isn't ready
         self.assertEqual(g.act(view), WAIT)
+
+    def test_a_finished_battle_is_saved_and_replays_exactly(self):
+        import tempfile
+        from pathlib import Path
+        from mango_pomdp.opponent_model import SWITCH_F, THROW
+        from mango_pomdp.timeline import render
+        from experiments.arena import load_battles, replay
+        from experiments.opponent_model import arena_cases
+        d = Path(tempfile.mkdtemp())
+        g = self.game(opponent="planner-list", rollouts=4, battles=d)
+        g.run()
+        (rec,) = load_battles(d)
+        self.assertEqual(rec["seed"], g.seed)
+        b = replay(mega, rec)
+        self.assertEqual(render(b, ("You", "Them")), g.result["timeline"])
+        self.assertEqual({0: "you", 1: "them", -1: "tie"}[b.winner], rec["winner"])
+        rows = arena_cases(mega, [rec], sides=(1,))   # the bot's decisions
+        kinds = {r[1] for r in rows}
+        self.assertTrue({"throw", "switch"} <= kinds, kinds)
+        for r in rows:
+            if r[1] == "throw":
+                self.assertEqual(len(r[2]), len(THROW))
+            if r[1] == "switch":
+                self.assertEqual(len(r[2]), len(SWITCH_F))
+        self.assertTrue(arena_cases(mega, [rec], sides=(0,)))   # yours
 
     def test_turn_by_turn_a_fast_move_locks_you_out_for_its_whole_length(self):
         import threading

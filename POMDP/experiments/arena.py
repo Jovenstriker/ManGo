@@ -21,7 +21,10 @@ attack on; charged moves fire when your fast move finishes.
 Either way, switching right after a charged move is a free (0-turn) switch.
 
 Opponents are players from mango_pomdp.match. "blind" picks the rollout planner or POMCP at random
-and tells you which only at the end. Finished games go to data/local/arena/games.jsonl (git-ignored).
+and tells you which only at the end. Finished games go to data/local/arena/games.jsonl, and each
+whole battle to data/local/arena/battles/ (both git-ignored): the teams, the seed and every decision
+both sides made, enough to replay it exactly (`replay`). `python3 -m experiments.opponent_model
+--arena` adds your decisions in them to what the planner's learned opponent is fitted on.
 
 With --phone, anyone on your Wi-Fi can open the page while it runs. Ctrl+C stops it.
 """
@@ -36,6 +39,7 @@ import threading
 import time
 import traceback
 import webbrowser
+from collections import deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -51,6 +55,7 @@ from experiments.top_teams import FORMAT, label, rotate, short, team_index
 
 PAGE = Path(__file__).with_name("arena.html")
 LOG = Path(__file__).resolve().parents[1] / "data" / "local" / "arena" / "games.jsonl"
+BATTLES = LOG.parent / "battles"   # one JSON file per finished battle, replayable
 TURN_SECONDS = 0.5
 CHARGE_PAUSE = 1.5    # seconds the game stops for a charged move (the minigame and animation, roughly)
 FAINT_PAUSE = 1.0
@@ -70,6 +75,79 @@ class Quit(Exception):
     pass
 
 
+class Recorder:
+    """Passes a controller's decisions through and writes each one down, in the order the engine
+    asked for them, so the battle can be replayed exactly (see `replay`)."""
+
+    def __init__(self, inner, side: int, out: list):
+        self.inner, self.side, self.out = inner, side, out
+
+    def act(self, view):
+        a = self.inner.act(view)
+        self.out.append({"side": self.side, "turn": view.turn, "kind": "act", "choice": list(a)})
+        return a
+
+    def shield(self, view, move) -> bool:
+        x = bool(self.inner.shield(view, move))
+        self.out.append({"side": self.side, "turn": view.turn, "kind": "shield", "choice": x})
+        return x
+
+    def replace(self, view) -> int:
+        i = self.inner.replace(view)
+        self.out.append({"side": self.side, "turn": view.turn, "kind": "replace", "choice": i})
+        return i
+
+
+class _Scripted:
+    """Plays back one side's recorded decisions, telling `hook` about each one as it's made."""
+
+    def __init__(self, side: int, decisions: list[dict], hook=None):
+        self.side, self.hook, self.b = side, hook, None
+        self.queue = {k: deque(d["choice"] for d in decisions if d["side"] == side and d["kind"] == k)
+                      for k in ("act", "shield", "replace")}
+
+    def act(self, view):
+        a = tuple(self.queue["act"].popleft())
+        if self.hook:
+            self.hook("act", self.b, self.side, a)
+        return a
+
+    def shield(self, view, move) -> bool:
+        x = self.queue["shield"].popleft()
+        if self.hook:
+            self.hook("shield", self.b, self.side, x, move)
+        return x
+
+    def replace(self, view) -> int:
+        i = self.queue["replace"].popleft()
+        if self.hook:
+            self.hook("replace", self.b, self.side, i)
+        return i
+
+
+def replay(gd, record: dict, hook=None) -> Battle:
+    """The battle in an arena record, played again from its seed and both sides' decisions. The
+    engine is deterministic given those, so it comes out the same. `hook(kind, battle, side,
+    choice[, move])` is called just before each decision takes effect, with the battle as it was."""
+    teams = [[(sid, fast, tuple(charged)) for sid, fast, charged in team] for team in record["teams"]]
+    b = Battle([build_team(gd, teams[0]), build_team(gd, teams[1])], seed=record["seed"])
+    players = [_Scripted(s, record["decisions"], hook) for s in (0, 1)]
+    for p in players:
+        p.b = b
+    b.play(players)
+    return b
+
+
+def load_battles(folder: Path = BATTLES) -> list[dict]:
+    """Every saved arena battle, oldest first, each with an "id" (its file name)."""
+    out = []
+    for path in sorted(folder.glob("*.json")) if folder.exists() else []:
+        rec = json.loads(path.read_text())
+        rec["id"] = path.stem
+        out.append(rec)
+    return out
+
+
 def move_info(m) -> dict:
     return {"name": m.name, "type": m.type, "energy": m.energy, "gain": m.energy_gain, "turns": m.turns}
 
@@ -86,7 +164,8 @@ class Game:
     def __init__(self, gd, prior, mine: int, theirs: int, lead: int = 1, opponent: str = "planner-list",
                  rollouts: int = 12, mode: str = "turns", step_secs: float | None = 0.4, speed: float = 1.0,
                  shield_secs: float | None = 4.0, replace_secs: float | None = 10.0, coach: bool = False,
-                 info: bool = True, seed: int | None = None, log: Path | None = LOG, pace: bool = True):
+                 info: bool = True, seed: int | None = None, log: Path | None = LOG,
+                 battles: Path | None = BATTLES, pace: bool = True):
         """Turn by turn, `step_secs` is how long each turn you're locked out of is shown (None: until
         you press Next); real time, `speed` scales the half-second turn."""
         if mode not in ("turns", "realtime"):
@@ -100,7 +179,8 @@ class Game:
         self.opponent = rng.choice(BLIND) if self.blind else opponent
         self.rollouts, self.speed, self.info = rollouts, speed, info
         self.shield_secs, self.replace_secs = shield_secs, replace_secs
-        self.log_path, self.pace = log, pace
+        self.log_path, self.battles_dir, self.pace = log, battles, pace
+        self.decisions: list[dict] = []   # both sides', in order, for the saved battle
         self.seed = rng.randrange(1 << 30)
         self.ours = rotate(gd.teams[mine].spec, lead)
         # The opponent's list prior: PvPoke's top teams, leaving out its own (as in experiments.play).
@@ -159,7 +239,7 @@ class Game:
         gd = self.gd
         b = self.battle = Battle([build_team(gd, self.ours), build_team(gd, list(gd.teams[self.theirs].spec))],
                                  seed=self.seed)
-        players = [self, self.foe]
+        players = [Recorder(self, 0, self.decisions), Recorder(self.foe, 1, self.decisions)]
         if hasattr(self.foe, "start"):
             self.foe.start(1)
         if self.coach:
@@ -218,6 +298,17 @@ class Game:
         with self.cv:
             self.result, self.phase, self.prompt, self.hint = result, "over", None, None
             self.seq += 1
+        stamp = time.strftime("%Y-%m-%d-%H%M%S")
+        saved = None
+        if self.battles_dir:
+            self.battles_dir.mkdir(parents=True, exist_ok=True)
+            saved = self.battles_dir / f"{stamp}-{self.seed}.json"
+            record = {"version": 1, "format": FORMAT, "time": stamp, "you": label(gd, self.mine), "lead": self.lead,
+                      "them": label(gd, self.theirs), "opponent": self.opponent, "mode": self.mode,
+                      "rollouts": self.rollouts, "teams": [[list(m) for m in self.ours],
+                                                           [list(m) for m in gd.teams[self.theirs].spec]],
+                      "seed": self.seed, "winner": winner, "turns": b.turn, "decisions": self.decisions}
+            saved.write_text(json.dumps(record))
         if self.log_path:
             self.log_path.parent.mkdir(parents=True, exist_ok=True)
             row = {"time": time.strftime("%Y-%m-%d %H:%M:%S"), "you": label(gd, self.mine), "lead": self.lead,
@@ -225,7 +316,8 @@ class Game:
                    "rollouts": self.rollouts, "mode": self.mode, "speed": self.speed,
                    "shield_secs": self.shield_secs,
                    "coach": self.coach is not None, "winner": winner, "left": result["left"],
-                   "turns": b.turn, "timeout": result["timeout"], "seed": self.seed}
+                   "turns": b.turn, "timeout": result["timeout"], "seed": self.seed,
+                   "battle": saved.name if saved else None}
             with self.log_path.open("a") as f:
                 f.write(json.dumps(row) + "\n")
 
@@ -560,8 +652,8 @@ def print_record(path: Path = LOG) -> None:
 # The web server -------------------------------------------------------------------------------
 
 class Arena:
-    def __init__(self, gd, prior, log: Path | None = LOG):
-        self.gd, self.prior, self.log = gd, prior, log
+    def __init__(self, gd, prior, log: Path | None = LOG, battles: Path | None = BATTLES):
+        self.gd, self.prior, self.log, self.battles = gd, prior, log, battles
         self.game: Game | None = None
         self.lock = threading.Lock()
 
@@ -597,7 +689,8 @@ class Arena:
                     step_secs=None if step in (None, "step") else min(3.0, max(0.0, float(step))),
                     speed=min(2.0, max(0.1, float(msg.get("speed") or 1.0))),
                     shield_secs=None if shield in (None, 0, "none") else float(shield),
-                    coach=bool(msg.get("coach")), info=bool(msg.get("info", True)), log=self.log)
+                    coach=bool(msg.get("coach")), info=bool(msg.get("info", True)), log=self.log,
+                    battles=self.battles)
         with self.lock:
             if self.game:
                 self.game.press({"do": "quit"})
@@ -692,7 +785,7 @@ def main():
         print_record(args.log)
         return
     gd = gamedata.use(FORMAT)
-    arena = Arena(gd, TeamPrior(gd), log=args.log)
+    arena = Arena(gd, TeamPrior(gd), log=args.log, battles=args.log.parent / "battles")
     server = ThreadingHTTPServer(("0.0.0.0" if args.phone else "127.0.0.1", args.port), make_handler(arena))
     url = f"http://127.0.0.1:{args.port}/"
     print(f"Arena at {url}" + (f"  (on your phone: http://{lan_address()}:{args.port}/)" if args.phone else ""))

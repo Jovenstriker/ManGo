@@ -370,6 +370,10 @@ class Battle:
         # Fast moves still going (started this turn, or registering this turn, too) land right
         # after this charged move, unless it knocks their user out.
         floating = [x for x in (0, 1) if self.sides[x].fast_due >= t]
+        # The hardest hit it could have thrown with the energy it had: what a defender weighs, not
+        # knowing which move is coming (anyone counting energy knows that much).
+        worst = max(damage(c, mon.species, target.species, mon.atk_stage, target.def_stage)
+                    for c in mon.charged if c.energy <= mon.energy)
         mon.energy -= move.energy
         self.last_charged = t
         full = damage(move, mon.species, target.species, mon.atk_stage, target.def_stage)
@@ -404,7 +408,7 @@ class Battle:
         if shields_before > 0:
             foe.shielded_last = shield
         self._event(s, "charged", mon.species.id, shown, {
-            "shielded": shield, "damage": dealt, "full_damage": full, "disguise": disguise,
+            "shielded": shield, "damage": dealt, "full_damage": full, "worst_damage": worst, "disguise": disguise,
             "target": target.species.id, "target_hp": hp_before, "target_shields": shields_before,
             "target_form": target_form, "attacker_hp": mon.hp, "type": move.type})
         if not shield and target_form in GULP_MISSILE:

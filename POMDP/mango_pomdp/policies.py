@@ -4,7 +4,8 @@ The proposal models the opponent's policy as a distribution over styles. Each st
 a small stochastic policy over two decisions the belief can see the opponent make:
 
   throw:  with this much energy, against that target, fast move or which charged move?
-  shield: this charged move is coming in; shield it?
+  shield: a charged move is coming in; shield it? Decided blind, as a person does: not knowing
+          which move it is, only what the thrower could have afforded (`blind_threat`).
 
 Each style picks its preferred choice with probability 1 − ε and anything legal otherwise,
 so `throw_probs` and `shield_prob` double as likelihoods for the belief update.
@@ -46,8 +47,20 @@ class ThrowContext:
 class ShieldContext:
     hp: int
     max_hp: int
-    full_damage: int
+    full_damage: int   # of the hit weighed: shielding blind, the hardest one they could have thrown
     shields: int
+
+
+def blind_threat(view: View, move: Move) -> Move:
+    """What a shield decision weighs, not knowing which move is coming: the hardest hit the thrower
+    could have thrown, among its charged moves it had the energy for just before this throw (the
+    energy a counter knows; `move` only gives what it paid). It reads the battle the view is in, so
+    it takes the thrower's moveset as known: in a rollout, the sampled one."""
+    foe = view._b.sides[1 - view.side].mon
+    had = foe.energy + move.energy
+    mon = view.mon
+    options = [c for c in foe.charged if c.energy <= had] or [move]
+    return max(options, key=lambda c: damage(c, foe.species, mon.species, foe.atk_stage, mon.def_stage))
 
 
 # Matchups ---------------------------------------------------------------------------------
@@ -211,7 +224,7 @@ class Heuristic:
         mon = view.mon
         if mon.form == "disguised":
             return False   # Mimikyu's Disguise takes this one for free
-        full = damage(move, view.foe_species, mon.species, view.foe_stages[0], mon.def_stage)
+        full = damage(blind_threat(view, move), view.foe_species, mon.species, view.foe_stages[0], mon.def_stage)
         p = shield_prob(self.style, ShieldContext(mon.hp, mon.max_hp, full, view.me.shields), self.eps)
         return self.rng.random() < p
 

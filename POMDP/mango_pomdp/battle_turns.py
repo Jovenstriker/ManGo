@@ -381,9 +381,17 @@ def replay(gd: GameData, battle: RecordedBattle, turns: list[dict], scale: dict 
                 if s == "them" and shields["you"] > 0 and not body.endswith("(disguise)"):
                     battle.decisions.append(Decision("shield", t, ("shield", body.endswith("(shielded)")), move=mid))
                 before_hit = hp[other[s], dfn]
+                # The hardest hit it could have thrown with its energy then, among the charged moves
+                # known for it: what a defender shielding blind weighs.
+                worst, had = full, min(100, energy_of(row, s, att) + mv.energy)
+                for c in moves[(s, att)][1]:
+                    if c in gd.moves and gd.moves[c].energy <= had:
+                        r = damage(gd.moves[c], gd.species[att], gd.species[dfn], stages[s, att][0], stages[other[s], dfn][1])
+                        worst = max(worst, r if r <= 1 else max(1, round(r * scale.get((other[s], dfn), 1.0))))
                 look(s, att)[1].add(mid)
                 note(t, s, "charged", att, mv, {
                     "shielded": body.endswith("(shielded)"), "damage": 1 if blocked else full, "full_damage": full,
+                    "worst_damage": worst,
                     "disguise": body.endswith("(disguise)"), "target": dfn, "target_hp": before_hit,
                     "target_shields": shields[other[s]], "target_form": "disguised" if body.endswith("(disguise)") else "",
                     "attacker_hp": hp[s, att], "type": mv.type})

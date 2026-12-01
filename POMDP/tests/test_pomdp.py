@@ -200,6 +200,41 @@ class BattleTests(unittest.TestCase):
         self.assertEqual(b.sides[1].mon.species.id, "azumarill")
         self.assertEqual(sum(e.kind == "charged" and e.side == 1 for e in b.log), 2)
 
+    def test_shields_are_blind_a_baiter_shields_the_bait_when_the_big_move_was_affordable(self):
+        # Swampert's Hydro Cannon (40 energy) does 41 to Registeel, under 40% of its 129 HP; its
+        # Earthquake (65) does 97. Not knowing which is coming, a baiter shields the Hydro Cannon only
+        # when Swampert could have afforded the Earthquake.
+        baiter = Heuristic("baiter", eps=0)
+        for had, shields in ((65, True), (64, False)):
+            b = Battle([[mon("registeel")], [mon("swampert")]], seed=0)
+            hydro = b.sides[1].mon.charged[0]
+            b.sides[1].mon.energy = had - hydro.energy   # it has paid for the throw when you're asked
+            self.assertEqual(baiter.shield(b.view(0), hydro), shields, had)
+        # The charged event says what a blind defender weighs: the hardest hit it could have thrown.
+        b = Battle([[mon("registeel")], [mon("swampert")]], seed=0)
+        b.sides[1].mon.energy = 70
+        b.step([Scripted(), Scripted([CHARGED(0)])])
+        e = next(e for e in b.log if e.kind == "charged")
+        self.assertEqual((e.info["full_damage"], e.info["worst_damage"]), (41, 97))
+
+    def test_every_planner_shields_blind(self):
+        # The same randomness gives the same shield call, whichever move is really coming.
+        from mango_pomdp.match import make_player
+        for name in ("planner-list", "planner-list-mirror-20", "pomcp-list-mixed", "equilibrium-list", "pomcp-list-both"):
+            b = Battle([[mon("registeel"), mon("medicham")], [mon("swampert"), mon("azumarill")]], seed=0)
+            bot = make_player(name, gd, prior, 1, rollouts=6, teams=[])
+            bot.start(0)
+            bot.observe(b.log)
+            swampert = b.sides[1].mon
+            swampert.energy = 100
+            bot.belief.counter.energy[swampert.species.id] = 100
+            calls = []
+            for move in swampert.charged:
+                state = bot.rng.getstate()
+                calls.append(bot.shield(b.view(0), move))
+                bot.rng.setstate(state)
+            self.assertEqual(len(set(calls)), 1, name)
+
     def test_every_bot_picks_a_switch_or_stays_in_the_pause(self):
         from mango_pomdp.match import make_player
         for name in ("planner-list-mirror-20", "pomcp-list-both", "pomcp-list-both-all", "equilibrium-list", "baiter", "random"):

@@ -46,17 +46,15 @@ switches (the free ones in the pause after a charged move too), waits to catch a
 after a faint are in it too. Each tree is keyed by its
 own side's view, so a choice never depends on one the other side makes on the same turn. Your
 other decisions, and both sides' play past the trees, are the mirror opponent's default play. Its
-own shield decisions are blind as well: each simulation draws the move you threw from the ones
-your counted energy allowed.
+own shields are blind too, as every planner's are (planner.Planner.shield).
 """
 from __future__ import annotations
 
 import math
 
 from .battle import FAST, WAIT, Battle, View
-from .gamedata import Move, damage
-from .planner import Planner, _Catch, _Farm, _First, next_throw, take_throw
-from .policies import ThrowContext, preferred_throw
+from .gamedata import Move
+from .planner import Planner, _Catch, _Farm, _First, next_throw
 
 
 class _ActionNode:
@@ -169,7 +167,7 @@ class _TreeCtl:
         default = self.rollout.shield(view, move)
         if not self.live or view.me.shields == 0:
             return default
-        choice = self._choose(("shield", move.id, _seen(view)), [False, True], bool(default))
+        choice = self._choose(("shield", _seen(view)), [False, True], bool(default))   # blind: not keyed by the move
         return default if choice is None else choice
 
     def replace(self, view):
@@ -293,7 +291,7 @@ class POMCP(Planner):
         for _ in range(n):
             p = self.belief.sample(self.rng)
             seed = self.rng.randrange(1 << 30)
-            start = self.belief.determinize(view, p, incoming=incoming)
+            start = self.belief.determinize(view, p, incoming=self._incoming(view, p, incoming))
             for j, c in enumerate(cands):
                 b = start.clone(seed)
                 ctrls, tree = self._tree_controllers(c if first else None, roots[j], seed, p.style, b)
@@ -324,13 +322,12 @@ class POMCP(Planner):
 class POMCPBoth(POMCP):
     """POMCP with a second tree over your decisions (see the module): your charged-move decisions,
     and with `all_decisions` your switches and picks too, come from the search instead of a model
-    of you. Its own shields are blind to which move is coming."""
+    of you."""
 
     def __init__(self, *args, all_decisions: bool = False, **kwargs):
         super().__init__(*args, **kwargs)
         self.all_decisions = all_decisions
         self._foe_root = _ActionNode()
-        self._blind: Move | None = None   # set while deciding a shield: draw the incoming move per simulation
 
     def _tree_controllers(self, first, root, seed, style, b):
         ctrls, tree = super()._tree_controllers(first, root, seed, style, b)
@@ -345,62 +342,4 @@ class POMCPBoth(POMCP):
 
     def _values(self, view, cands, apply, first, incoming):
         self._foe_root = _ActionNode()
-        if self._blind is None:
-            return super()._values(view, cands, apply, first, incoming)
-        # A shield decision, not knowing which move is coming: each simulation draws the move.
-        roots = [_ActionNode() for _ in cands]
-        out = [[] for _ in cands]
-        mine = view.queued_after
-        for _ in range(self.rollouts):
-            p = self.belief.sample(self.rng)
-            seed = self.rng.randrange(1 << 30)
-            move = self._their_throw(view, p)
-            start = self.belief.determinize(view, p, incoming=move)
-            for j, c in enumerate(cands):
-                b = start.clone(seed)
-                ctrls, paths = self._tree_controllers(None, roots[j], seed, p.style, b)
-                take_throw(b, view.side, move, c, ctrls, mine)
-                b.play(ctrls)
-                v = self._value(b)
-                for node in paths.path:
-                    node.n += 1
-                    node.total += v
-                out[j].append(v)
-        return out
-
-    def _affordable(self, view, moves: list) -> list:
-        """Their moves they had the energy for (counted, before this throw), or the cheapest."""
-        energy = self.belief.counter.energy.get(view.foe_species.id, 0)
-        return [m for m in moves if m.energy <= energy] or sorted(moves, key=lambda m: m.energy)[:1]
-
-    def _their_throw(self, view, p) -> Move:
-        """Which move they threw, in hypothesis p: what their default play throws in that spot, or,
-        as often as the mirror opponent chooses at random, any move they could afford."""
-        sid = view.foe_species.id
-        moves = [self.gd.moves[c] for c in p.moves.get(sid, (None, ()))[1] if c in self.gd.moves]
-        if not moves:
-            return self._blind
-        options = self._affordable(view, moves)
-        if self.rng.random() >= self.mirror_eps:
-            ctx = ThrowContext(view.foe_species, tuple(options), max(m.energy for m in options), view.foe_stages[0],
-                               view.mon.species, view.mon.hp, view.mon.def_stage, view.me.shields)
-            i = preferred_throw(self.rollout_style, ctx)
-            if i is not None:
-                return options[i]
-        return self.rng.choice(options)
-
-    def shield(self, view, move: Move) -> bool:
-        if view.me.shields == 0 or view.mon.form == "disguised":
-            return False
-        self.belief.see(view)
-        # Its default: shield as if the hardest hit they could afford were coming.
-        sid = view.foe_species.id
-        likely = [self.gd.moves[m] for m, w in self.belief.moves_posterior(sid) if w > 0 and m in self.gd.moves]
-        options = self._affordable(view, likely) if likely else [move]
-        worst = max(options, key=lambda m: damage(m, view.foe_species, view.mon.species, view.foe_stages[0], view.mon.def_stage))
-        default = int(self.default.shield(view, worst))
-        self._blind = move
-        try:
-            return self._best(view, [False, True], lambda b, c, ctrls: None, default)
-        finally:
-            self._blind = None
+        return super()._values(view, cands, apply, first, incoming)

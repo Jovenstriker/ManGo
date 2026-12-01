@@ -21,7 +21,8 @@ The actions, on every turn your Pokémon is free: a fast move (which locks it in
 length), a charged move it has the energy for, a switch to either bench Pokémon (when the switch
 timer allows), or waiting. When they throw: shield or not, while you have shields. After a
 faint: which Pokémon comes in. In the pause after every charged move (Battle): switch for free,
-or stay. `switch_at` decides which of those the planner weighs with
+or stay. A shield is decided blind, as you decide it: not knowing which move is coming, each
+rollout draws it from the moves that version of them could afford and would throw. `switch_at` decides which of those the planner weighs with
 rollouts on a given free turn (the rest of the time it fast moves):
   "start"      fast and charged moves whenever a charged move is affordable; switches within 2
                turns of a new matchup
@@ -54,7 +55,7 @@ import random
 from .battle import FAST, SWITCH, WAIT, Battle, View
 from .belief import Belief, Oracle
 from .gamedata import MAX_ENERGY, GameData, Move, damage
-from .policies import STYLES, Heuristic, ThrowContext, Timed, preferred_throw
+from .policies import STYLES, Heuristic, ShieldContext, ThrowContext, Timed, preferred_throw, shield_prob
 from .team_prior import TeamPrior, TeamSpec
 
 SWITCH_AT = ("start", "zero-turn", "catch", "any")
@@ -466,6 +467,8 @@ class Planner:
         self.belief: Belief | None = None
         self.decisions = 0
         self.endgame = _Endgame(gd, seed) if endgame else None
+        self._blind: Move | None = None   # while deciding a shield: each rollout draws the incoming move
+        self._throw: Move | None = None   # the move drawn for the rollout being played
 
     def _ours(self, seed):
         """Our default policy (also our rollout policy): the rollout style, throwing on good timing."""
@@ -595,19 +598,75 @@ class Planner:
         return self._best(view, cands, lambda b, a, ctrls: None, cands.index(default), first=True)
 
     def shield(self, view: View, move: Move) -> bool:
-        if view.me.shields == 0:
+        """Blind, as you decide it: `move` (the one really coming) only says what they paid. Each
+        rollout draws the move from those that version of them could afford and would throw."""
+        if view.me.shields == 0 or view.mon.form == "disguised":
             return False
+        self.belief.see(view)
         if self.endgame and not self.oracle:
-            dp = self.endgame.player(view, self.belief, incoming=move)
-            if dp is not None:
-                return dp.shield(view, move)
+            dp = self.endgame.player(view, self.belief)
+            if dp is not None:   # the exact solution, as if their hardest affordable hit were coming
+                return dp.shield(view, self._worst(view, list(dp.duel.f[1 - view.side].charged)))
         mine = view.queued_after   # your own charged move this turn, when theirs won CMP
 
         def apply(b: Battle, choice: bool, ctrls) -> None:
-            take_throw(b, view.side, move, choice, ctrls, mine)
+            take_throw(b, view.side, self._throw, choice, ctrls, mine)
 
-        default = int(self.default.shield(view, move))
-        return self._best(view, [False, True], apply, default, incoming=move)
+        self._blind = move
+        try:
+            return self._best(view, [False, True], apply, int(self._blind_default(view)))
+        finally:
+            self._blind = None
+
+    def _affordable(self, view: View, moves: list) -> list:
+        """Their moves they had the energy for (counted, before this throw), or the cheapest."""
+        energy = self.belief.counter.energy.get(view.foe_species.id, 0)
+        return [m for m in moves if m.energy <= energy] or sorted(moves, key=lambda m: m.energy)[:1]
+
+    def _worst(self, view: View, moves: list) -> Move:
+        """The hardest hit among `moves` they could have afforded."""
+        return max(self._affordable(view, moves),
+                   key=lambda m: damage(m, view.foe_species, view.mon.species, view.foe_stages[0], view.mon.def_stage))
+
+    def _blind_default(self, view: View) -> bool:
+        """The default play's shield, blind: as if the hardest hit of their likely moves they could
+        afford were coming."""
+        likely = [self.gd.moves[m] for m, w in self.belief.moves_posterior(view.foe_species.id)
+                  if w > 0 and m in self.gd.moves]
+        if not likely:
+            return view.mon.hp < 0.5 * view.mon.max_hp
+        hit = damage(self._worst(view, likely), view.foe_species, view.mon.species, view.foe_stages[0], view.mon.def_stage)
+        return shield_prob(self.rollout_style, ShieldContext(view.mon.hp, view.mon.max_hp, hit, view.me.shields), 0.0) > 0.5
+
+    def _their_throw(self, view: View, p) -> Move:
+        """Which move they threw, in hypothesis p: what p's style (the default play, for the mirror or
+        learned opponent) throws in that spot, or, as often as it chooses at random, any move it
+        could afford."""
+        sid = view.foe_species.id
+        moves = [self.gd.moves[c] for c in p.moves.get(sid, (None, ()))[1] if c in self.gd.moves]
+        if not moves:
+            return self._blind
+        options = self._affordable(view, moves)
+        style = p.style if p.style in STYLES else self.rollout_style
+        eps = self.mirror_eps if p.style == "mirror" else self.eps
+        if self.rng.random() >= eps:
+            energy = min(self.belief.counter.energy.get(sid, 0), MAX_ENERGY)
+            fast = damage(view.mon.fast, view.mon.species, view.foe_species, view.mon.atk_stage, view.foe_stages[1])
+            ctx = ThrowContext(view.foe_species, tuple(options), max(energy, max(m.energy for m in options)),
+                               view.foe_stages[0], view.mon.species, view.mon.hp, view.mon.def_stage, view.me.shields,
+                               view.foe_hp, fast)
+            i = preferred_throw(style, ctx)
+            if i is not None:
+                return options[i]
+        return self.rng.choice(options)
+
+    def _incoming(self, view: View, p, incoming: Move | None) -> Move | None:
+        """The charged move coming in, in one rollout: `incoming`, or while deciding a shield blind,
+        one drawn for hypothesis p (and kept for the rollout's `apply`)."""
+        if self._blind is None:
+            return incoming
+        self._throw = self._their_throw(view, p)
+        return self._throw
 
     def replace(self, view: View) -> int:
         bench = view.me.bench()
@@ -683,7 +742,7 @@ class Planner:
         for _ in range(rollouts or self.rollouts):
             p = self.belief.sample(self.rng)
             seed = self.rng.randrange(1 << 30)
-            root = self.belief.determinize(view, p, incoming=incoming)
+            root = self.belief.determinize(view, p, incoming=self._incoming(view, p, incoming))
             for j, c in enumerate(cands):
                 b = root.clone(seed)
                 ctrls = self._controllers(c if first else None, seed, p.style, b)
@@ -714,7 +773,7 @@ class Planner:
         for _ in range(self.rollouts):
             p = self.belief.sample(self.rng)
             seed = self.rng.randrange(1 << 30)
-            root = self.belief.determinize(view, p, incoming=incoming)
+            root = self.belief.determinize(view, p, incoming=self._incoming(view, p, incoming))
             for j, c in enumerate(cands):
                 b = root.clone(seed)
                 ctrls = self._controllers(c if first else None, seed, p.style, b)

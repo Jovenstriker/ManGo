@@ -155,7 +155,9 @@ class Belief:
             return   # no style shields into Mimikyu's Disguise, so it says nothing
         self._cache = {}
         target = self.gd.species[e.info["target"]]
-        ctx = ShieldContext(e.info["target_hp"], target.hp, e.info["full_damage"], e.info["target_shields"])
+        # They decided blind: against the hardest hit you could have thrown, not the one you did.
+        ctx = ShieldContext(e.info["target_hp"], target.hp, e.info.get("worst_damage", e.info["full_damage"]),
+                            e.info["target_shields"])
         shielded = e.info["shielded"]
         self._reweight(lambda p: self._mixed(
             p, lambda st: shield_prob(st, ctx, self.eps) if shielded else 1 - shield_prob(st, ctx, self.eps),

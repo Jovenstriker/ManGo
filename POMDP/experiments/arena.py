@@ -71,8 +71,9 @@ RULES = 4
 # The bots' version. Bump it when the bots change enough that your record against them should start
 # over: the arena then clears the record lines from earlier versions when it starts. The saved
 # battles stay, since they hold both sides' decisions and still replay the same.
+#   2 (2026-12-01): every bot decides shields blind, as you do: not knowing which move is coming
 #   1 (2026-11-30): the bots hold a knockout for extra farm when they can still throw first (CMP)
-BOTS = 1
+BOTS = 2
 TURN_SECONDS = 0.5
 # The chance the bots give your team being one of PvPoke's top teams: of the 63 teams in your recorded
 # battles, 1 is exactly one and 9 share two Pokémon with one. The rest of the time it's any team.
@@ -568,13 +569,13 @@ class Game:
         if view.mon.form == "disguised":
             return False   # Mimikyu's Disguise takes it for free
         self._publish()
-        return bool(self._ask(self._shield_prompt(view), self.shield_secs, False))
+        return bool(self._ask(self._shield_prompt(view, move), self.shield_secs, False))
 
-    def _shield_prompt(self, view: View) -> dict:
+    def _shield_prompt(self, view: View, move=None) -> dict:
         """What the shield prompt shows: that a charged move is coming and from whom, not which
         move, as in the game; you see it once you've decided. With ManGo info, the moves it could
         be (their likely moves they have the counted energy for) and what each would do to you.
-        The coach weighs those same moves, never the real one."""
+        The coach decides blind, as you do: `move` (the real one) only tells it what they paid."""
         mon, foe = view.mon, view.foe_species
         could = self._could_be(view)
         prompt = {"kind": "shield", "attacker": foe.name, "hp": mon.hp, "shields": view.me.shields}
@@ -598,12 +599,8 @@ class Game:
             for m in could:
                 hit = damage(m, foe, mon.species, view.foe_stages[0], mon.def_stage)
                 prompt["could_be"].append({"name": m.name, "type": m.type, "damage": hit, "ko": hit >= mon.hp})
-        if self.coach and could:
-            says = [(m.name, bool(self.coach.shield(view, m))) for m in could]
-            if all(x for _, x in says) or not any(x for _, x in says):
-                prompt["hint"] = "shield" if says[0][1] else "take it"
-            else:
-                prompt["hint"] = "; ".join(f"{'shield' if x else 'take it'} if it's {n}" for n, x in says)
+        if self.coach and move is not None:
+            prompt["hint"] = "shield" if self.coach.shield(view, move) else "take it"
         return prompt
 
     def _could_be(self, view: View) -> list:

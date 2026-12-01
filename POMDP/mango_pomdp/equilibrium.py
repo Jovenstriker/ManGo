@@ -149,33 +149,12 @@ def _mean(samples: list[list[list[float]]]) -> list[list[float]]:
     return [[sum(s[i][j] for s in samples) / n for j in range(len(samples[0][0]))] for i in range(len(samples[0]))]
 
 
-class _Blind:
-    """Shields without knowing which move is coming: as if the hardest-hitting move the thrower
-    could afford (by its energy before the throw) were coming. Acts and replaces as `base` does."""
-
-    def __init__(self, base):
-        self.base = base
-
-    def act(self, view):
-        return self.base.act(view)
-
-    def replace(self, view):
-        return self.base.replace(view)
-
-    def shield(self, view, move):
-        foe, mine = view._b.sides[1 - view.side].mon, view.mon
-        before = foe.energy + move.energy
-        options = [c for c in foe.charged if c.energy <= before] or [move]
-        worst = max(options, key=lambda c: damage(c, foe.species, mine.species, foe.atk_stage, mine.def_stage))
-        return self.base.shield(view, worst)
-
-
 def default_policy(battle, side: int, seed: int, eps: float = 0.0):
     """What both sides play after the decision being solved: credible baits, throw timing, catching,
     farming down, holding a knockout for extra farm, and shielding blind to which move is coming;
     with `eps`, a random choice that often."""
     base = _Catcher(Timed(Heuristic("baiter", eps=eps, seed=seed)), battle, side, "baiter")
-    return _Blind(_Farmer(_Holder(base, battle, side), battle, side))
+    return _Farmer(_Holder(base, battle, side), battle, side)   # the styles shield blind
 
 
 class Equilibrium(Planner):
@@ -332,9 +311,9 @@ class Equilibrium(Planner):
             return False
         self.belief.see(view)
         if self.endgame and not self.oracle:
-            dp = self.endgame.player(view, self.belief, incoming=move)
-            if dp is not None:
-                return dp.shield(view, move)
+            dp = self.endgame.player(view, self.belief)
+            if dp is not None:   # the exact solution, as if their hardest affordable hit were coming
+                return dp.shield(view, self._worst(view, list(dp.duel.f[1 - view.side].charged)))
         sid, foe = view.foe_species.id, 1 - self.side
         energy = self.belief.counter.energy.get(sid, 0)
         sums, counts = [[0.0, 0.0], [0.0, 0.0]], [0, 0]

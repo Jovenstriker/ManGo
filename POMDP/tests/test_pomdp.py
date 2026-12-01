@@ -543,6 +543,45 @@ class PlannerTests(unittest.TestCase):
         self.assertEqual((eps(mine), eps(theirs)), (0.0, 0.2))
         self.assertEqual(Equilibrium(gd, prior, play_eps=0.3).play_eps_self, 0.3)   # by default, the same
 
+    def test_your_side_of_the_tree_picks_what_is_worst_for_the_bot(self):
+        from mango_pomdp.pomcp import POMCPBoth, _ActionNode, _DecisionNode, _FoeTreeCtl, _TreeCtl
+        bot = POMCPBoth(gd, prior, rollouts=2, styles=("mirror",), seed=1)
+        b = Battle([[mon("medicham")], [mon("azumarill")]], seed=0)
+        picks = {}
+        for cls in (_TreeCtl, _FoeTreeCtl):
+            root = _ActionNode()
+            node = root.children["k"] = _DecisionNode()
+            node.n = 20
+            for a, q in (("good for the bot", 0.5), ("bad for the bot", -0.5)):
+                an = node.actions[a] = _ActionNode()
+                an.n, an.total = 10, 10 * q
+            node.total = 0.0
+            ctl = cls(bot, root, b, "baiter", None)
+            picks[cls] = ctl._choose("k", ["good for the bot", "bad for the bot"], "good for the bot")
+        self.assertEqual(picks[_TreeCtl], "good for the bot")
+        self.assertEqual(picks[_FoeTreeCtl], "bad for the bot")
+
+    def test_the_two_tree_bot_branches_on_your_throws_and_shields_blind(self):
+        from mango_pomdp.match import make_player
+        b = Battle([[mon("medicham"), mon("registeel")], [mon("azumarill"), mon("swampert")]], seed=0)
+        bot = make_player("pomcp-list-both", gd, prior, 1, rollouts=8, teams=[])
+        bot.start(0)
+        bot.observe(b.log)
+        azu = b.sides[1].mon
+        azu.energy = 100
+        bot.belief.counter.energy[azu.species.id] = 100
+        med = b.sides[0].mon
+        med.energy = 100
+        self.assertIn(bot.act(b.view(0)), b.view(0).legal_actions())
+        self.assertTrue(any(k[0] == "foe-act" for k in bot._foe_root.children))   # your throws are in its tree
+        decisions = []
+        for move in azu.charged:   # whichever move is really coming, the same randomness gives the same call
+            state = bot.rng.getstate()
+            decisions.append(bot.shield(b.view(0), move))
+            bot.rng.setstate(state)
+        self.assertEqual(len(set(decisions)), 1)
+        self.assertTrue(make_player("pomcp-list-both-all", gd, prior, 1, rollouts=2, teams=[]).all_decisions)
+
     def test_the_endgame_plays_the_exact_1v1_solution(self):
         from mango_pomdp.duel import DuelPlayer
         from mango_pomdp.planner import Planner

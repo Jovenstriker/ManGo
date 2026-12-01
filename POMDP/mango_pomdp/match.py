@@ -11,7 +11,7 @@ from .team_prior import TeamListPrior, TeamPrior, TeamSpec, build_team
 PLAYERS = ("random", *STYLES, "planner", "planner-flat", "planner-1style", "planner-list", "oracle",
            "planner-learned", "planner-list-learned", "planner-mixed", "planner-list-mixed",
            "pomcp", "pomcp-mixed", "pomcp-list-mixed", "planner-mirror", "planner-list-mirror", "planner-list-mirror-20",
-           "equilibrium", "equilibrium-list", "quantal", "quantal-list")
+           "equilibrium", "equilibrium-list", "quantal", "quantal-list", "pomcp-list-both", "pomcp-list-both-all")
 
 # How sharp the quantal players take you to be (equilibrium.solve_logit): an option worth 0.1 more to
 # you (about 5 points of win chance) is e^(0.1 × QUANTAL_LAM) times as likely.
@@ -120,6 +120,14 @@ def make_player(name: str, gd: GameData, prior: TeamPrior, seed: int,
         return POMCP(gd, prior, rollouts=rollouts, seed=seed, **name_kw, **kw)
     if name == "pomcp-mixed":
         return POMCP(gd, prior, rollouts=rollouts, styles=STYLES + ("learned",), seed=seed, **name_kw, **kw)
+    if name in ("pomcp-list-both", "pomcp-list-both-all"):
+        # A search tree over its decisions and yours: your charged-move choices (and, "-all", your
+        # switches and picks) come from the search, not a model of you; the rest of your play is the
+        # mirror opponent's, 20% random. Shields blind to which move is coming, its own included.
+        from .pomcp import POMCPBoth
+        return POMCPBoth(gd, TeamListPrior(gd, teams, fallback=prior, listed_share=listed_share), rollouts=rollouts,
+                         styles=("mirror",), mirror_eps=0.2, all_decisions=name.endswith("-all"), seed=seed,
+                         **name_kw, **kw)
     if name == "pomcp-list-mixed":
         return POMCP(gd, TeamListPrior(gd, teams, fallback=prior, listed_share=listed_share), rollouts=rollouts,
                      styles=STYLES + ("learned",), seed=seed, **name_kw, **kw)

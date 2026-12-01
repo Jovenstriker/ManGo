@@ -643,7 +643,7 @@ function render(s) {
     const b = $("#box"); b.innerHTML = "";
     b.append(el("h2", null, "Something broke"), el("pre", "err", s.error));
     const back = el("button", "secondary", "Back to setup");
-    back.onclick = async () => { await press({ do: "quit" }); hideModal(); S = { phase: "setup" }; render({ phase: "setup" }); };
+    back.onclick = async () => { await press({ do: "quit" }); hideModal(); render({ phase: "setup" }); };   // from a battle: reloads the record
     b.append(back);
   });
   if (!s.me) return;
@@ -927,7 +927,7 @@ function showResult(r) {
     const c = el("div", "choices two");
     const again = el("button", "primary", "Rematch"), back = el("button", "secondary", "Setup");
     again.onclick = () => { hideModal(); start(settings || readSettings()); };
-    back.onclick = async () => { await press({ do: "quit" }); hideModal(); S = { phase: "setup" }; render({ phase: "setup" }); };
+    back.onclick = async () => { await press({ do: "quit" }); hideModal(); render({ phase: "setup" }); };   // from a battle: reloads the record
     c.append(again, back); b.append(c);
   });
 }

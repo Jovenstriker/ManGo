@@ -284,18 +284,32 @@ class Equilibrium(Planner):
 
     # Decisions ----------------------------------------------------------------------------------
 
+    def _their_pause_options(self, view: View) -> list:
+        """Yours in the pause after a charged move: stay ("fast", which stays there), or switch, if
+        your counted timer has run out and your Pokémon didn't just come in after a faint."""
+        labels = ["fast"]
+        if (self.belief.counter.switch_ready <= view.turn and view.foe_remaining > 1
+                and view.foe_entered < view.turn - 1):
+            labels += [f"switch{k}" for k in range(view.foe_remaining - 1)]
+        return labels
+
     def act(self, view: View):
         self.belief.see(view)
-        if self.endgame and not self.oracle:
-            dp = self.endgame.player(view, self.belief)
-            if dp is not None:
-                return dp.act(view)
-        if self.holds(view):
-            return FAST   # holding the knockout is never worse: they can't throw first or get away
-        rows = self._my_options(view)
-        if len(rows) == 1:
-            return rows[0]
-        cols = self._their_options(view)
+        if view.pause:   # a free switch or not, against yours, both at once
+            if not self.key_moment(view):
+                return WAIT
+            rows, cols = view.legal_actions(), self._their_pause_options(view)
+        else:
+            if self.endgame and not self.oracle:
+                dp = self.endgame.player(view, self.belief)
+                if dp is not None:
+                    return dp.act(view)
+            if self.holds(view):
+                return FAST   # holding the knockout is never worse: they can't throw first or get away
+            rows = self._my_options(view)
+            if len(rows) == 1:
+                return rows[0]
+            cols = self._their_options(view)
         samples = self._samples(view, rows, cols)
         x, y, v = self._solve(_mean(samples))
         self.last_value = v
@@ -364,7 +378,7 @@ class Equilibrium(Planner):
             for k, i in enumerate(bench):
                 b = root.clone(seed)
                 ctrls = self._controllers(b, seed)
-                b.switch_in(self.side, i, timer=False)
+                b.finish_replace(self.side, i, ctrls)
                 b.play(ctrls)
                 totals[k] += self._value(b)
         return bench[max(range(len(bench)), key=totals.__getitem__)]

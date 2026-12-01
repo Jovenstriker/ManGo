@@ -656,7 +656,9 @@ function render(s) {
   $("#forfeit").classList.toggle("hidden", !["countdown", "play"].includes(s.phase));
   $("#acts").classList.toggle("hidden", !turns);
   for (const id of ["#acts", "#charged", "#lower"]) $(id).classList.toggle("lockdim", turns && !act);
-  $("#keys").textContent = turns ? "F fast · W wait · 1 2 charged · S D switch · Enter next turn"
+  const pausing = !!s.me.pause && turns && act;   // the pause after a charged move: a free switch, or stay
+  $("#keys").textContent = pausing ? "Free switch: S D switch · W or F stay in"
+    : turns ? "F fast · W wait · 1 2 charged · S D switch · Enter next turn"
     : "Space fast · A auto · 1 2 charged · S D switch · P pause";
   $("#pause").textContent = s.paused ? "▶" : "❚❚";
   if (document.activeElement !== $("#speed")) $("#speed").value = String(s.speed);
@@ -719,7 +721,7 @@ function render(s) {
     b.classList.toggle("ready", ready); b.classList.toggle("queued", !!queued);
     b.append(el("div", "mv", c.name), el("div", "cost", `${c.energy} energy` + (c.damage != null ? ` · ${c.damage} dmg` : "") + ` · [${i + 1}]`));
     if (mon.energy >= 2 * c.energy) b.append(el("span", "x2", "×2"));
-    b.disabled = !ready || !act;
+    b.disabled = !ready || !act || pausing;
     b.onpointerdown = (e) => { e.preventDefault(); throwCharged(i); };
     ch.append(b);
   });
@@ -745,12 +747,17 @@ function render(s) {
   fb.append(el("small", null, `${mon.fast.turns} turn${mon.fast.turns > 1 ? "s" : ""} · +${mon.fast.gain} energy` +
     (mon.fast.damage != null ? ` · ${mon.fast.damage} dmg` : "") + " · F"));
   fb.disabled = $("#waitbtn").disabled = !act;
+  if (pausing) fb.disabled = true;
+  const wb = $("#waitbtn");
+  wb.innerHTML = "";
+  wb.append(pausing ? "Stay in" : "Wait", el("small", null, pausing ? "no switch · W" : "1 turn · W"));
 
   // Field: timeline strip, feed, hits, banner, hint, whose move it is
   renderStrip(s);
   let status = "", statusCls = "";
   if (turns && s.phase === "play" && !s.prompt) {
-    if (act) { status = "Your move"; statusCls = "go"; }
+    if (pausing) { status = "Free switch: switch now, or stay in?"; statusCls = "go"; }
+    else if (act) { status = "Your move"; statusCls = "go"; }
     else if (me.busy > 0) {
       status = `${mon.fast.name}: turn ${mon.fast.turns - me.busy + 1} of ${mon.fast.turns}, locked`;
       statusCls = "locked";
@@ -869,9 +876,12 @@ function showPrompt(p) {
           `a charged move at ${at}. Your ${p.cmp.yours} comes right after if ${me} survives` +
           (p.cmp.ko ? `, and <b>it knocks out their ${p.attacker}</b>` : p.cmp.damage ? ` (${p.cmp.damage} damage)` : "") +
           `. Shield it?`;
-      else if (p.cmp)
-        line.innerHTML = `You both threw at once and you won CMP (${p.cmp.why}): your ${p.cmp.yours} went first. ` +
+      else if (p.cmp) {
+        const r = p.cmp.result, did = r === "shielded" ? ` and <b>they shielded it</b>` : r === "disguise" ? ` and Disguise blocked it`
+          : r != null ? ` and <b>they took it: ${r} damage</b>` : "";
+        line.innerHTML = `You both threw at once and you won CMP (${p.cmp.why}): your ${p.cmp.yours} went first${did}. ` +
           `Now their ${p.attacker} is throwing a charged move at ${at}. Shield it?`;
+      }
       else
         line.innerHTML = `Their ${p.attacker} is throwing a charged move at ${at}. Shield it?`;
       b.append(line);
@@ -956,7 +966,10 @@ function switchTo(k) {
   if (!m || m.hp === 0) return;
   S.queued = ["switch", m.i]; press({ do: "switch", i: m.i }); acted();
 }
-function fast() { if (canAct()) { press({ do: "fast" }); acted(); } }
+function fast() {
+  if (S.mode === "turns" && S.me && S.me.pause) return waitTurn();   // in the pause: stay in
+  if (canAct()) { press({ do: "fast" }); acted(); }
+}
 function waitTurn() { if (S.mode === "turns" && canAct()) { press({ do: "wait" }); acted(); } }
 function nextTurn() { if (S.waiting_next) press({ do: "next" }); }
 function answered() { answeredKey = modalKey; hideModal(); }

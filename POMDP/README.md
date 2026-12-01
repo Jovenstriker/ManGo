@@ -180,7 +180,7 @@ planner's name:
 | `switch_at` | Besides fast and charged moves, the planner weighs |
 |---|---|
 | `start` | switches within 2 turns of a new matchup |
-| `zero-turn` | that, and switches on the turn right after any charged move (thrown, shielded or taken): a 0-turn switch, which costs no fast move |
+| `zero-turn` | that, and switches in the pause after any charged move (thrown, shielded or taken): a 0-turn switch, which costs no turn |
 | `catch` | that, and whenever their counted energy is within one fast move of a charged move: switching now, or waiting and switching the turn they throw |
 | `any` (default) | every legal action on every free turn: all of the above, plus switching or waiting on any other turn |
 
@@ -1034,6 +1034,37 @@ opponents, as if it expects better switching than they manage.
   tie they lost, so shielding a lethal hit never looked like it saved a knockout. `take_throw` plays
   the rest of the turn with it.
 
+## The free switch after a charged move
+
+In the game, a switch pressed during a charged move goes through the moment it ends, and both
+players see it before the next move. The engine used to fake that by making a switch free on the
+turn after a charged move. That was chosen at the same time as the other side's move for that
+turn, so neither side saw it coming, and switching back in answer cost a turn.
+
+Now every turn with a charged move, shielded or not, is followed by a pause (`Battle.pause`, a
+step in which no time passes):
+- either side can switch then for free, both choosing at once without seeing the other's choice;
+- the Pokémon coming in plays the next turn, and both sides choose that turn seeing who's in;
+- a side whose Pokémon just came in after a faint isn't asked (that pick was its choice), nor one
+  whose switch timer is still running;
+- any other switch costs the turn.
+
+The bots decide the pause like any other decision. The planner and POMCP weigh switching against
+staying with rollouts, the equilibrium bot solves it as a game against your switch, and the two-tree
+bot's tree for you covers your pause switches only in `-all`. The heuristics switch there only at a
+new matchup, as before. In six `pomcp-list-both` vs `planner-list-mirror-20` games, 19 of the 39
+switches were free ones. A decision about who comes in after a faint now plays its rollouts on
+from the end of that turn, through the pause, instead of replaying the turn (`Battle.finish_replace`).
+Decision regret on your recordings treats a recorded "(0 turns)" switch as a free switch in the pause.
+
+Results earlier in this README were run under the old rule. The arena's rules version is 4, so
+its saved battles and record from earlier rules were cleared.
+
+Two arena fixes alongside it:
+- When you win a CMP tie, the shield sentence says what your move did ("your Dive went first and
+  they shielded it", or the damage).
+- A faint line names what knocked it out.
+
 ## Playing against the planner
 
 `python3 -m experiments.play` is a 3v3 battle in the terminal: you play one side, and the
@@ -1068,7 +1099,10 @@ turn they register, charged moves, shields, switches and faints, and any fast mo
 Tap the field (or Space) for a fast move, or leave Auto on to keep fast moving. A charged move you
 press goes off when your fast move finishes, as in the game.
 
-Either way, a switch right after a charged move is a free (0-turn) switch.
+Either way, every charged move (yours or theirs, shielded or not) is followed by a pause where
+either of you can switch for free. Turn by turn, the pause asks you: a bench Pokémon, or **Stay
+in** (W, or F). In real time, press a switch during the charged move's pause. Any other switch
+costs a turn. When a Pokémon faints, the line says what knocked it out (the move, and whose).
 
 The page gets only what your screen would show: their bench stays hidden until it comes in.
 Pokémon sprites (Pokémon Showdown's, or PokeAPI's for anything it lacks) load from the web into

@@ -129,24 +129,63 @@ class BattleTests(unittest.TestCase):
         self.assertEqual(hit.info["target"], "registeel")
         self.assertLess(registeel.hp, hp)
 
-    def test_a_switch_costs_a_turn_unless_right_after_a_charged_move(self):
+    def test_a_switch_costs_a_turn_except_in_the_pause_after_a_charged_move(self):
         # Mid-matchup: Azumarill comes in and does nothing until next turn.
         b = Battle([[mon("medicham"), mon("azumarill")], [mon("swampert")]], seed=0)
         b.turn = 10
         b.step([Scripted([SWITCH(1)]), Scripted()])
         self.assertEqual((b.sides[0].mon.species.id, b.sides[0].busy_until, b.sides[0].fast_due), ("azumarill", 11, -1))
-        # The turn after a charged move: the switch is free and Azumarill starts its fast move now.
+        # After a charged move the game pauses: a free switch, and Azumarill plays the next turn.
         b = Battle([[mon("medicham"), mon("azumarill")], [mon("swampert")]], seed=0)
         b.sides[1].mon.energy = 100
         b.step([Scripted(), Scripted([CHARGED(0)])])          # turn 0: Swampert throws
-        self.assertEqual(b.last_charged, 0)
-        b.step([Scripted([SWITCH(1)]), Scripted()])           # turn 1: 0-turn switch
-        bubble = b.sides[0].mon.fast.turns
-        self.assertEqual((b.sides[0].mon.species.id, b.sides[0].busy_until), ("azumarill", 1 + bubble))
+        self.assertEqual((b.turn, b.pause), (1, (0,)))        # Swampert has no one behind it to switch to
+        self.assertEqual(b.view(0).legal_actions(), [SWITCH(1), WAIT])
+        self.assertFalse(b.view(1).pause)
+        b.step([Scripted([SWITCH(1)]), Scripted()])           # the pause: no time goes by
+        self.assertEqual((b.turn, b.pause, b.sides[0].mon.species.id, b.sides[0].busy_until), (1, (), "azumarill", 1))
+        self.assertEqual(b.sides[0].switch_timer, SWITCH_TURNS)
+        self.assertTrue(b.log[-1].info["free"])
+        b.step([Scripted(), Scripted()])                      # turn 1: Azumarill starts its fast move
+        self.assertEqual(b.sides[0].busy_until, 1 + b.sides[0].mon.fast.turns)
+        # Staying in during the pause, then switching on the turn after: that costs the turn.
+        b = Battle([[mon("medicham"), mon("azumarill")], [mon("swampert")]], seed=0)
+        b.sides[1].mon.energy = 100
+        b.step([Scripted(), Scripted([CHARGED(0)])])
+        b.step([Scripted([FAST]), Scripted()])                # anything but a switch stays in
+        self.assertEqual((b.turn, b.sides[0].mon.species.id), (1, "medicham"))
+        b.step([Scripted([SWITCH(1)]), Scripted()])           # turn 1
+        self.assertEqual((b.sides[0].mon.species.id, b.sides[0].busy_until), ("azumarill", 2))
 
-    def test_planner_shields_against_a_pokemon_that_just_0_turn_switched_in(self):
-        # Swampert throws; the opponent then 0-turn switches to Azumarill and throws at
-        # once: the planner has to decide on a shield before the turn's "enter" event reaches it.
+    def test_the_pause_comes_after_every_charged_move_and_both_choose_at_once(self):
+        seen = []
+
+        class Watcher(Scripted):
+            def act(self, view):
+                if view.pause:
+                    seen.append(view.foe_species.id)
+                return super().act(view)
+
+        b = Battle([[mon("medicham"), mon("azumarill")], [mon("swampert"), mon("registeel")]], seed=0)
+        b.sides[0].mon.energy = 100
+        b.step([Scripted([CHARGED(0)]), Scripted(shields=True)])   # shielded: the game pauses all the same
+        self.assertEqual(b.pause, (0, 1))
+        b.step([Scripted([SWITCH(1)]), Watcher([SWITCH(1)])])
+        self.assertEqual(seen, ["medicham"])                  # chose without seeing your switch
+        self.assertEqual((b.sides[0].mon.species.id, b.sides[1].mon.species.id), ("azumarill", "registeel"))
+        seen.clear()
+        b.step([Scripted(), Watcher()])                       # the next turn: both see who's in
+        self.assertEqual(b.turn, 2)
+        # No pause with the timer running, nor for a Pokémon that just came in after a faint.
+        b = Battle([[mon("medicham"), mon("azumarill")], [mon("swampert"), mon("registeel")]], seed=0)
+        b.sides[0].mon.energy, b.sides[1].mon.hp = 100, 1
+        b.sides[0].switch_timer = 30
+        b.step([Scripted([CHARGED(0)]), Scripted()])          # knocks Swampert out
+        self.assertEqual((b.sides[1].mon.species.id, b.pause), ("registeel", ()))
+
+    def test_planner_shields_against_a_pokemon_that_just_switched_in_free(self):
+        # Swampert throws; in the pause the opponent switches to Azumarill, which throws at once:
+        # the planner decides on a shield against it.
         from mango_pomdp.planner import Planner
         b = Battle([[mon("registeel")], [mon("swampert"), mon("azumarill")]], seed=0)
         b.sides[1].mons[0].energy = b.sides[1].mons[1].energy = 100
@@ -154,12 +193,27 @@ class BattleTests(unittest.TestCase):
         p.start(0)
         p.observe(b.log)
         foe = Scripted([CHARGED(0), SWITCH(1), CHARGED(0)])
-        for _ in range(2):
+        for _ in range(3):
             start = len(b.log)
             b.step([p, foe])
             p.observe(b.log[start:])
         self.assertEqual(b.sides[1].mon.species.id, "azumarill")
         self.assertEqual(sum(e.kind == "charged" and e.side == 1 for e in b.log), 2)
+
+    def test_every_bot_picks_a_switch_or_stays_in_the_pause(self):
+        from mango_pomdp.match import make_player
+        for name in ("planner-list-mirror-20", "pomcp-list-both", "pomcp-list-both-all", "equilibrium-list", "baiter", "random"):
+            b = Battle([[mon("medicham"), mon("azumarill"), mon("registeel")], [mon("swampert"), mon("altaria")]], seed=0)
+            bot = make_player(name, gd, prior, 1, rollouts=4, teams=[])
+            if hasattr(bot, "start"):
+                bot.start(0)
+                bot.observe(b.log)
+            b.sides[1].mon.energy = 100
+            b.step([Scripted(), Scripted([CHARGED(0)])])
+            if hasattr(bot, "observe"):
+                bot.observe(b.log[2:])
+            self.assertTrue(b.view(0).pause)
+            self.assertIn(bot.act(b.view(0)), [SWITCH(1), SWITCH(2), WAIT], name)
 
     def test_choices_are_simultaneous(self):
         # Side 1 decides turn 0 without seeing side 0's switch on that same turn.
@@ -241,17 +295,17 @@ class BeliefTests(unittest.TestCase):
 
 
 class PlannerTests(unittest.TestCase):
-    def test_zero_turn_switches_are_candidates_mid_matchup(self):
+    def test_free_switches_in_the_pause_are_candidates_mid_matchup(self):
         from mango_pomdp.planner import Planner
         b = Battle([[mon("medicham"), mon("azumarill"), mon("registeel")], [mon("swampert")]], seed=0)
         b.turn = 30   # well into the matchup
         view = b.view(0)
-        for switch_at, after_charged, later in (("start", False, False), ("zero-turn", True, False),
-                                                ("catch", True, False), ("any", True, True)):
+        for switch_at, in_pause, later in (("start", False, False), ("zero-turn", True, False),
+                                           ("catch", True, False), ("any", True, True)):
             p = Planner(gd, prior, switch_at=switch_at)
-            p.last_charged = 29   # a charged move last turn: cooldowns just reset
-            self.assertEqual(p.may_switch(view), after_charged, switch_at)
-            p.last_charged = 20
+            b.pause = (0,)   # the pause after a charged move
+            self.assertEqual(p.may_switch(view), in_pause, switch_at)
+            b.pause = ()
             self.assertEqual(p.may_switch(view), later, switch_at)
         b.sides[0].switch_timer = 10
         self.assertFalse(Planner(gd, prior, switch_at="any").may_switch(view))   # the timer still rules
@@ -746,6 +800,7 @@ class FormTests(unittest.TestCase):
         self.assertEqual(hp - mimikyu.hp, 1)       # Melmetal threw instead of fast moving: just the block
         self.assertEqual((mimikyu.form, mimikyu.def_stage), ("busted", -1))
         self.assertEqual(b.sides[1].shields, 2)    # Disguise isn't a shield
+        b.step([Scripted(), Scripted()])           # the pause after it: Mimikyu stays in
         b.step([Scripted([CHARGED(0)]), Scripted()])
         self.assertGreater(hp - 1 - mimikyu.hp, 1)
         b.step([Scripted(), Scripted([SWITCH(1)])])
@@ -922,13 +977,14 @@ class FormTests(unittest.TestCase):
         types = []
         for _ in range(2):
             b.step([Scripted([CHARGED(0)]), Scripted()])
+            b.step([Scripted([WAIT]), Scripted()])   # the pause after it: stays in
             types.append(next(e for e in reversed(b.log) if e.kind == "charged").info["type"])
         self.assertEqual(types, ["electric", "dark"])
         self.assertEqual(morpeko.form, "")
         morpeko.energy = 100
         b.step([Scripted([CHARGED(0)]), Scripted()])
         self.assertEqual(morpeko.form, "hangry")
-        b.step([Scripted([SWITCH(1)]), Scripted()])
+        b.step([Scripted([SWITCH(1)]), Scripted()])   # a free switch, in the pause
         self.assertEqual((morpeko.form, morpeko.charged[0].id), ("", "AURA_WHEEL_ELECTRIC"))
         self.assertEqual({e.move.id for e in b.log if e.kind == "charged"}, {"AURA_WHEEL_ELECTRIC"})
 
@@ -1331,6 +1387,27 @@ class ArenaTests(unittest.TestCase):
         text = g._line(e)["text"]
         self.assertTrue(text.startswith("CMP: both threw at once and their Medicham went first (higher attack)"))
         self.assertIn("Your Swampert's Hydro Cannon never went off", text)
+
+    def test_the_faint_line_says_what_knocked_it_out(self):
+        from mango_pomdp.battle import Event
+        g = self.game()
+        hit = Event(7, 1, "charged", "medicham", mega.moves["ICE_PUNCH"],
+                    {"shielded": False, "disguise": False, "damage": 40, "target": "swampert", "target_hp": 35})
+        g._line(hit)
+        self.assertEqual(g._line(Event(7, 0, "faint", "swampert"))["text"],
+                         "Your Swampert fainted, knocked out by their Medicham's Ice Punch")
+        self.assertEqual(g._line(Event(9, 0, "faint", "azumarill"))["text"], "Your Azumarill fainted")
+
+    def test_the_shield_prompt_says_whether_they_shielded_yours_when_you_won_cmp(self):
+        from mango_pomdp.battle import Event
+        g = self.game()
+        g.battle = Battle([build_team(mega, g.ours), build_team(mega, list(mega.teams[g.theirs].spec))], seed=1)
+        yours, theirs = g.battle.sides[0].mon.charged[0], g.battle.sides[1].mon.charged[0]
+        g.battle.tie = {"order": [(0, yours.id), (1, theirs.id)], "by": "attack"}
+        for shielded, result in ((True, "shielded"), (False, 42)):
+            g.battle.log.append(Event(g.battle.turn, 0, "charged", g.battle.sides[0].mon.species.id, yours,
+                                      {"shielded": shielded, "disguise": False, "damage": 1 if shielded else 42}))
+            self.assertEqual(g._shield_prompt(g.battle.view(0))["cmp"]["result"], result)
 
     def test_the_shield_prompt_says_who_won_a_cmp_tie(self):
         g = self.game()

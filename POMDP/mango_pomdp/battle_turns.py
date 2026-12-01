@@ -448,10 +448,12 @@ def replay(gd: GameData, battle: RecordedBattle, turns: list[dict], scale: dict 
 
 
 def battle_at(gd: GameData, rb: RecordedBattle, t: int, energy: int | None = None, active: str | None = None,
-              free: str = "you") -> Battle:
+              free: str = "you", pause: bool = False) -> Battle:
     """The rebuilt real battle at the start of turn t, you as side 0. The `free` side ("you" or
     "them") is free to act and the other is as the recording had it; `energy` sets the free side's
-    active Pokémon's energy, and `active` who you have in (a fainted one, for a replacement)."""
+    active Pokémon's energy, and `active` who you have in (a fainted one, for a replacement).
+    `pause`: in the pause before turn t, after a charged move on turn t − 1, where a switch is free
+    (a "(0 turns)" switch in the recording)."""
     snap = rb.snapshots[t]
     sides = []
     for s, spec in (("you", rb.you), ("them", rb.them)):
@@ -477,7 +479,7 @@ def battle_at(gd: GameData, rb: RecordedBattle, t: int, energy: int | None = Non
         sides[0 if free == "you" else 1].mon.energy = energy
     seen = [{sid: {"fast": gd.moves[f] if f else None, "charged": set(cs)} for sid, (f, cs) in snap["seen"][s].items()}
             for s in ("you", "them")]
-    return Battle.from_sides(sides, t, t, seen, last_charged=snap["last_charged"])
+    return Battle.from_sides(sides, t, t, seen, last_charged=snap["last_charged"], pause=pause)
 
 
 def _last_in(turns: list[dict]) -> dict:

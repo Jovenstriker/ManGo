@@ -18,7 +18,10 @@ In real time, a turn goes by every half second, with a pause after each charged 
 prompt that waits for your answer, and a pick after a faint with a time limit. Tap (or Space) for a
 fast move, or leave auto attack on; charged moves fire when your fast move finishes.
 
-Either way, switching right after a charged move is a free (0-turn) switch.
+Either way, after every charged move (yours or theirs, shielded or not) the game pauses, and
+either of you can switch then for free: the Pokémon coming in plays the next turn, and you both
+pick that turn's move seeing who's in. Turn by turn, the pause asks you: a bench Pokémon, or stay.
+In real time, press a switch during the charged move's pause. Any other switch costs a turn.
 
 Opponents are players from mango_pomdp.match. "blind" picks the rollout planner or POMCP at random
 and tells you which only at the end. Finished games go to data/local/arena/games.jsonl, and each
@@ -59,10 +62,12 @@ BATTLES = LOG.parent / "battles"   # one JSON file per finished battle, replayab
 # The battle rules a saved battle was played under; replays and training need the same rules.
 # Bump it whenever the rules change: the arena then deletes the saved battles and record lines
 # from earlier rules when it starts (purge_old_rules), so everything starts over.
+#   4 (2026-12-01): a free switch in the pause after every charged move, both sides choosing at
+#                   once; any other switch costs a turn (the free switch used to be the turn after)
 #   3 (2026-11-30): every charged move also takes 10 s off both switch timers
 #   2 (2026-11-30): a charged move goes before fast moves in progress, which land right after it
 #   1: fast moves in progress landed first
-RULES = 3
+RULES = 4
 # The bots' version. Bump it when the bots change enough that your record against them should start
 # over: the arena then clears the record lines from earlier versions when it starts. The saved
 # battles stay, since they hold both sides' decisions and still replay the same.
@@ -297,6 +302,7 @@ class Game:
         self.fx: list[dict] = []     # fast move hits, for the page to flash
         self.marks: list[dict] = []  # the battle so far, for the page's timeline strip
         self.events = 0
+        self.knocked: dict[int, str] = {}   # per side: what just took its Pokémon to 0 HP, for the faint line
         self.hint: str | None = None
         self.result: dict | None = None
         self.error: str | None = None
@@ -345,10 +351,11 @@ class Game:
             self.phase = "play"
         mark, pause = time.monotonic(), 0.0
         while not b.done:
+            pausing = bool(b.pause)   # the pause after a charged move: free switches, no turn goes by
             for o in observers:
-                if hasattr(o, "before_turn"):
+                if hasattr(o, "before_turn") and not pausing:
                     o.before_turn(View(b, o.side))
-            free = b.sides[0].busy_until <= b.turn
+            free = b.sides[0].busy_until <= b.turn and (not pausing or 0 in b.pause)
             hint = None
             if self.coach and free:
                 hint = self._describe(b.view(0), self.coach.act(b.view(0)))
@@ -357,7 +364,7 @@ class Game:
             self._publish()
             if self.mode == "realtime":
                 self._sleep(pause - (time.monotonic() - mark))
-            elif not free:
+            elif not free and not pausing:
                 self._locked_turn()   # free turns wait in act() for your choice
             start = len(b.log)
             b.step(players)
@@ -366,7 +373,7 @@ class Game:
                 o.observe(new)
             self._publish()
             mark = time.monotonic()
-            pause = TURN_SECONDS / self.speed
+            pause = TURN_SECONDS / self.speed if new or not pausing else 0.0
             if any(e.kind == "charged" for e in new):
                 pause += CHARGE_PAUSE
             if any(e.kind == "faint" for e in new):
@@ -518,6 +525,11 @@ class Game:
             if self.stopped:
                 raise Quit
             legal = view.legal_actions()
+            if view.pause:   # a switch you pressed during the charged move's pause; anything else waits
+                if self.intent in legal:
+                    choice, self.intent = self.intent, None
+                    return choice
+                return WAIT
             choice, self.intent = self.intent, None
             if choice not in legal:   # a charged move it can't afford, or a switch it can't make
                 choice = None
@@ -545,6 +557,8 @@ class Game:
                     choice, self.intent = self.intent, None
                     if choice in legal:
                         return choice
+                    if view.pause and choice is not None:
+                        return WAIT   # in the pause, a fast or charged move means stay in
                     self.cv.wait(0.1)
             finally:
                 self.choosing = False
@@ -570,6 +584,11 @@ class Game:
             why = "higher attack" if tie["by"] == "attack" else "a coin flip, equal attack"
             prompt["cmp"] = {"first": "them" if first == 1 else "you", "why": why,
                              "yours": self.gd.moves[m1 if first == 0 else m2].name}
+            if first == 0:   # yours already landed: whether they shielded it, as the screen showed
+                hit = next((e for e in reversed(self.battle.log or []) if e.kind == "charged" and e.side == 0), None)
+                if hit is not None and hit.turn == view.turn:
+                    prompt["cmp"]["result"] = ("shielded" if hit.info["shielded"] else "disguise" if hit.info["disguise"]
+                                               else hit.info["damage"])
             i = view.queued_after
             if i is not None and self.info:   # yours comes next if you survive: what it would do
                 hit = damage(mon.charged[i], mon.species, foe, mon.atk_stage, view.foe_stages[1])
@@ -697,6 +716,7 @@ class Game:
         return {
             "turn": t, "left": max(0, TIME_LIMIT_TURNS - view.clock) * TURN_SECONDS, "max_energy": MAX_ENERGY,
             "me": {"active": me.active, "shields": me.shields, "switch": me.switch_timer * TURN_SECONDS,
+                   "pause": view.pause,
                    "busy": max(0, me.busy_until - t), "started": me.busy_until - me.mon.fast.turns,
                    "due": me.fast_due - t if me.fast_due >= t else -1, "mons": mons},
             "foe": {"id": foe.id, "dex": foe.dex, "name": foe.name, "types": list(foe.types),
@@ -754,13 +774,17 @@ class Game:
         who = "you" if e.side == 0 else "them"
         whose = "Your" if e.side == 0 else "Their"
         name = gd.species[e.species].name
+        if e.kind in ("fast", "charged", "gulp") and e.info.get("target_hp", 1) - e.info.get("damage", 0) <= 0:
+            # It takes their Pokémon to 0 HP: the faint line says so.
+            what = ("Gulp Missile" if e.kind == "gulp" else e.move.name + (" (fast move)" if e.kind == "fast" else ""))
+            self.knocked[1 - e.side] = f"{whose.lower()} {name}'s {what}"
         if e.kind == "fast":
             return {"kind": "fast", "who": who, "turn": e.turn, "damage": e.info["damage"]}
         if e.kind == "enter":
             if e.info.get("lead"):
                 return {"kind": "enter", "who": who, "turn": e.turn, "text": f"{whose} lead: {name}"}
-            return {"kind": "enter", "who": who, "turn": e.turn,
-                    "text": f"{whose} {name} comes in" + (" (switch)" if e.info.get("switch") else "")}
+            how = " (free switch, after the charged move)" if e.info.get("free") else " (switch)" if e.info.get("switch") else ""
+            return {"kind": "enter", "who": who, "turn": e.turn, "text": f"{whose} {name} comes in{how}"}
         if e.kind == "charged":
             how = ("shielded" if e.info["shielded"] else "blocked by Disguise" if e.info["disguise"]
                    else f"{e.info['damage']} damage")
@@ -781,7 +805,9 @@ class Game:
             return {"kind": "gulp", "who": who, "turn": e.turn, "damage": e.info["damage"],
                     "text": f"{whose} Cramorant's Gulp Missile: {e.info['damage']} damage"}
         if e.kind == "faint":
-            return {"kind": "faint", "who": who, "turn": e.turn, "text": f"{whose} {name} fainted"}
+            by = self.knocked.pop(e.side, None)
+            return {"kind": "faint", "who": who, "turn": e.turn,
+                    "text": f"{whose} {name} fainted" + (f", knocked out by {by}" if by else "")}
         return None
 
     @staticmethod
@@ -805,7 +831,9 @@ class Game:
         if kind == "charged":
             return f"throw {view.mon.charged[arg].name}"
         if kind == "switch":
-            return f"switch to {view.me.mons[arg].species.name}"
+            return f"switch to {view.me.mons[arg].species.name}" + (" (free)" if view.pause else "")
+        if view.pause:
+            return "stay in"
         return {"fast": "fast move", "wait": "wait"}[kind]
 
 

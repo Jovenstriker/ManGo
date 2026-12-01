@@ -5,12 +5,10 @@ Each turn:
   1. Every side whose Pokémon isn't mid fast move picks an action: a fast move, a charged move
      it has the energy for, a switch (once its 45s switch timer has run out), or waiting (doing
      nothing, so it's free again next turn). Both choose from the start-of-turn state.
-  2. Switches happen first. A switch costs the turn (the incoming Pokémon acts next turn),
-     except a 0-turn switch on the turn right after a charged move (either side's), which is
-     made in the pause and lets the incoming Pokémon act this turn too. The incoming Pokémon
-     takes any fast move that lands this turn, and any charged move thrown this turn: switching
-     the turn they throw "catches" it, which takes being free that turn (hence waiting) and
-     predicting the throw from their counted energy.
+  2. Switches happen first. A switch costs the turn (the incoming Pokémon acts next turn).
+     The incoming Pokémon takes any fast move that lands this turn, and any charged move thrown
+     this turn: switching the turn they throw "catches" it, which takes being free that turn
+     (hence waiting) and predicting the throw from their counted energy.
   3. Fast moves register on their last turn (duration − 1 turns after they're used): damage to
      the opponent, energy to the user. A 1-turn move registers the turn it's used.
   4. Charged moves go first, before any fast move landing that turn, in CMP order (higher attack
@@ -22,6 +20,14 @@ Each turn:
      user "free" turns, and throwing on the turn it registers grants none. A Pokémon knocked out
      by the first charged move doesn't throw its own.
   5. Faints: both sides stop attacking, the fainted side picks a replacement (no switch timer).
+
+The pause: after every turn with a charged move (either side's, shielded or not), the game
+pauses before the next turn, and either side can switch then for free: a 0-turn switch. Both
+choose at once, each not knowing the other's choice (`View.pause`: a bench Pokémon, or WAIT to
+stay). No time passes and the Pokémon coming in plays the next turn, so a switch there costs no
+turn, and both sides choose that turn's action seeing who's in. A side whose Pokémon just came
+in after a faint isn't asked: that pick was its decision. A side with its switch timer running
+isn't either.
 
 The switch timer runs down a turn at a time, and every charged move, shielded or not, takes 10
 more seconds off both players' timers (the game's clock keeps running through the charged move).
@@ -193,7 +199,7 @@ class Controller(Protocol):
 
 
 class Battle:
-    __slots__ = ("sides", "turn", "clock", "done", "winner", "rng", "seen", "log", "last_charged", "tie")
+    __slots__ = ("sides", "turn", "clock", "done", "winner", "rng", "seen", "log", "last_charged", "tie", "pause", "replaced")
 
     def __init__(self, teams: list[list[Mon]], seed: int | None = None, shields: int = SHIELDS, log: bool = True):
         self.sides = [Side(teams[0], shields), Side(teams[1], shields)]
@@ -203,6 +209,8 @@ class Battle:
         # While both sides' charged moves of one turn land: their order, [(side, move id), ...], and how
         # it was settled ("attack" or "coin flip"), so a shield prompt can say who won CMP. Else None.
         self.tie: dict | None = None
+        self.pause: tuple[int, ...] = ()   # in the pause after a charged move: the sides that can switch, free
+        self.replaced: tuple[int, ...] = ()   # this turn: the sides whose Pokémon came in after a faint
         self.done = False
         self.winner: int | None = None   # 0, 1, or -1 for a tie
         self.rng = random.Random(seed)
@@ -221,6 +229,7 @@ class Battle:
         b.turn, b.clock, b.done, b.winner = self.turn, self.clock, self.done, self.winner
         b.last_charged = self.last_charged
         b.tie = None
+        b.pause, b.replaced = self.pause, self.replaced
         b.rng = random.Random(seed)
         b.seen = [{k: {"fast": v["fast"], "charged": set(v["charged"])} for k, v in d.items()} for d in self.seen]
         b.log = None
@@ -228,12 +237,17 @@ class Battle:
 
     @classmethod
     def from_sides(cls, sides: list[Side], turn: int, clock: int,
-                   seen: list[dict[str, dict]], seed: int | None = None, last_charged: int = -10) -> Battle:
+                   seen: list[dict[str, dict]], seed: int | None = None, last_charged: int = -10,
+                   pause: bool = False) -> Battle:
+        """`pause`: the battle is in the pause after a charged move (the sides that can switch then
+        follow from their timers, benches and who just came in)."""
         b = Battle.__new__(Battle)
         b.sides = sides
         b.turn, b.clock, b.done, b.winner = turn, clock, False, None
         b.last_charged = last_charged
         b.tie = None
+        b.replaced = ()
+        b.pause = b._pause_sides() if pause else ()
         b.rng = random.Random(seed)
         b.seen = seen
         b.log = None
@@ -252,19 +266,24 @@ class Battle:
     def play(self, controllers: list[Controller], observers: list | None = None, max_turns: int = 10_000) -> int | None:
         while not self.done and max_turns > 0:
             start = len(self.log) if self.log is not None else 0
+            pausing = bool(self.pause)   # the pause after a charged move: no turn goes by
             for o in observers or ():
-                if hasattr(o, "before_turn"):   # the start-of-turn screen, as that observer sees it
+                if hasattr(o, "before_turn") and not pausing:   # the start-of-turn screen, as that observer sees it
                     o.before_turn(View(self, o.side))
             self.step(controllers)
             if observers and self.log is not None:
                 new = self.log[start:]
                 for o in observers:
                     o.observe(new)
-            max_turns -= 1
+            if not pausing:
+                max_turns -= 1
         return self.winner
 
     def step(self, controllers: list[Controller]) -> None:
         if self.done:
+            return
+        if self.pause:
+            self._pause_step(controllers)
             return
         t = self.turn
         queued: list[tuple[int, int]] = []
@@ -274,13 +293,7 @@ class Battle:
             side = self.sides[s]
             if kind == "switch" and side.switch_timer == 0 and arg in side.bench():
                 self._switch_in(s, arg, timer=True)
-                if t != self.last_charged + 1:
-                    continue   # a switch costs the turn: the incoming Pokémon acts next turn
-                # A 0-turn switch, in the pause right after a charged move: the incoming Pokémon
-                # acts this turn too.
-                kind, arg = controllers[s].act(View(self, s))
-                if kind == "switch":
-                    kind = "fast"
+                continue   # a switch costs the turn: the incoming Pokémon acts next turn
             if kind == "charged" and 0 <= arg < len(side.mon.charged) and side.mon.energy >= side.mon.charged[arg].energy:
                 queued.append((s, arg))
             elif kind == "wait":
@@ -323,6 +336,27 @@ class Battle:
 
         self.handle_faints(controllers)
         self.end_turn(charged_used)
+
+    def _pause_step(self, controllers: list[Controller]) -> None:
+        """The pause after a charged move: each side in it switches (a bench Pokémon) or stays (any
+        other choice), both choosing from the same state, and no time passes. The Pokémon coming
+        in plays the next turn."""
+        picks = [(s, controllers[s].act(View(self, s))) for s in self.pause]
+        self.pause = ()
+        for s, (kind, arg) in picks:
+            side = self.sides[s]
+            if kind == "switch" and side.switch_timer == 0 and arg in side.bench():
+                self._switch_in(s, arg, timer=True, free=True)
+
+    def _pause_sides(self, replaced: tuple[int, ...] | None = None) -> tuple[int, ...]:
+        """Who can switch in the pause after a charged move (the turn just ended): a side with its
+        switch timer run out and a Pokémon behind, unless its Pokémon just came in after a faint
+        (`replaced`; by default, any that came in that turn with its timer run out, which only a
+        replacement does once the battle is under way)."""
+        def just_in(s: int, side: Side) -> bool:
+            return s in replaced if replaced is not None else side.entered == self.turn - 1
+        return tuple(s for s, side in enumerate(self.sides)
+                     if side.switch_timer == 0 and side.bench() and side.mon.hp > 0 and not just_in(s, side))
 
     # Pieces of a turn, public so a planner can evaluate one decision mid-turn ---------------
 
@@ -403,6 +437,7 @@ class Battle:
         for s, pick in picks:
             bench = self.sides[s].bench()
             self._switch_in(s, pick if pick in bench else bench[0], timer=False)
+        self.replaced += tuple(fainted)
 
     def end_turn(self, charged_used: bool) -> None:
         if not charged_used:
@@ -415,6 +450,19 @@ class Battle:
             self.done = True
             score = [(side.remaining(), sum(m.hp / m.max_hp for m in side.mons)) for side in self.sides]
             self.winner = -1 if score[0] == score[1] else (0 if score[0] > score[1] else 1)
+        # After a charged move, shielded or not, the game pauses: a free switch for either side.
+        self.pause = self._pause_sides(self.replaced) if charged_used and not self.done else ()
+        self.replaced = ()
+
+    def finish_replace(self, s: int, i: int, controllers: list[Controller]) -> None:
+        """The rest of a turn from side s's pick after a faint: bench slot i comes in, the other
+        side picks too after a double knockout, and the turn ends (into the pause, if a charged
+        move went off this turn)."""
+        self._switch_in(s, i, timer=False)
+        self.replaced += (s,)
+        self.handle_faints(controllers)
+        if not self.done:
+            self.end_turn(self.last_charged == self.turn)
 
     def switch_in(self, s: int, i: int, timer: bool) -> None:
         self._switch_in(s, i, timer)
@@ -459,18 +507,20 @@ class Battle:
         self._event(s, "gulp", mon.species.id, None, {
             "catch": catch, "damage": dmg, "target": target.species.id, "target_hp": hp_before})
 
-    def _switch_in(self, s: int, i: int, timer: bool) -> None:
+    def _switch_in(self, s: int, i: int, timer: bool, free: bool = False) -> None:
+        """`free`: a switch in the pause after a charged move, so the Pokémon coming in plays this
+        turn (the one about to start)."""
         side = self.sides[s]
         out = side.mon
         out.leave()
         side.active = i
         side.entered = self.turn
-        side.busy_until = self.turn + 1
+        side.busy_until = self.turn if free else self.turn + 1
         side.fast_due = -1
         if timer:
             side.switch_timer = SWITCH_TURNS
         self._reveal(s, side.mon.species.id)
-        self._event(s, "enter", side.mon.species.id, info={"switch": timer})
+        self._event(s, "enter", side.mon.species.id, info={"switch": timer, **({"free": True} if free else {})})
 
     def _reveal(self, s: int, species_id: str) -> None:
         self.seen[s].setdefault(species_id, {"fast": None, "charged": set()})
@@ -506,8 +556,16 @@ class View:
         me = self.me
         return me.switch_timer == 0 and bool(me.bench())
 
+    @property
+    def pause(self) -> bool:
+        """In the pause after a charged move, where this side can switch for free: its choices are a
+        bench Pokémon or WAIT (stay). The other side chooses at the same time."""
+        return self.side in self._b.pause
+
     def legal_actions(self) -> list[tuple[str, int]]:
         me = self.me
+        if self.pause:
+            return [SWITCH(i) for i in me.bench()] + [WAIT]
         acts = [FAST] + [CHARGED(i) for i, c in enumerate(me.mon.charged) if me.mon.energy >= c.energy]
         if me.switch_timer == 0:
             acts += [SWITCH(i) for i in me.bench()]
@@ -545,7 +603,7 @@ class View:
 
     @property
     def last_charged(self) -> int:
-        """The turn the last charged move landed (either side's): a switch the turn after is free."""
+        """The turn the last charged move landed (either side's)."""
         return self._b.last_charged
 
     @property

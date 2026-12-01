@@ -20,12 +20,13 @@ A rollout scores +1 / 0 / −1 for the result plus `margin_weight` × the HP dif
 The actions, on every turn your Pokémon is free: a fast move (which locks it in for the move's
 length), a charged move it has the energy for, a switch to either bench Pokémon (when the switch
 timer allows), or waiting. When they throw: shield or not, while you have shields. After a
-faint: which Pokémon comes in. `switch_at` decides which of those the planner weighs with
+faint: which Pokémon comes in. In the pause after every charged move (Battle): switch for free,
+or stay. `switch_at` decides which of those the planner weighs with
 rollouts on a given free turn (the rest of the time it fast moves):
   "start"      fast and charged moves whenever a charged move is affordable; switches within 2
                turns of a new matchup
-  "zero-turn"  that, and switches on the turn right after any charged move (thrown, shielded or
-               taken), when cooldowns have just reset: a 0-turn switch, which costs no fast move
+  "zero-turn"  that, and switches in the pause after any charged move (thrown, shielded or
+               taken): a 0-turn switch, which costs no turn
   "catch"      that, and catching. Whenever their counted energy is within one fast move of a
                charged move, it also weighs switching now, and for each bench Pokémon "wait,
                then switch to it the turn they throw", so the throw lands on the new Pokémon.
@@ -240,6 +241,8 @@ class _Noisy:
     def act(self, view):
         a = self.base.act(view)
         if self.rng.random() < self.eps:
+            if view.pause:
+                return WAIT   # a slip never switches
             return self.rng.choice([x for x in view.legal_actions() if x[0] in ("fast", "charged")])
         return a
 
@@ -283,6 +286,8 @@ class _Catcher:
         return (slot, when) if taken[slot] <= self.ratio * hit else None
 
     def act(self, view):
+        if view.pause:   # a switch in the pause catches nothing: they see it before they throw
+            return self.base.act(view)
         plan = self.target(view)
         if plan is None:
             return self.base.act(view)
@@ -314,6 +319,8 @@ class _Catch:
         if self.slot is None or not view.can_switch or self.slot not in view.me.bench() or view.turn > self.until:
             self.slot = None
             return self.then.act(view)
+        if view.pause:
+            return WAIT   # stay in, and keep waiting for the throw
         when = turns_to_throw(self.b, 1 - self.side, self.style)
         if when == 0:
             slot, self.slot = self.slot, None
@@ -494,7 +501,7 @@ class Planner:
             return False
         if self.switch_at == "any" or max(view.me.entered, view.foe_entered) >= view.turn - 2:
             return True
-        return self.switch_at != "start" and view.turn == self.last_charged + 1
+        return self.switch_at != "start" and view.pause
 
     def catch_window(self, view: View) -> bool:
         """Their counted energy is within one fast move of the cheapest charged move they might have."""
@@ -507,10 +514,11 @@ class Planner:
         return bool(costs) and self.belief.counter.energy.get(sid, 0) + gain >= min(costs)
 
     def key_moment(self, view: View) -> bool:
-        """A turn where the mechanics make a switch natural: a new matchup, or a 0-turn switch."""
+        """A turn where the mechanics make a switch natural: a new matchup, or the pause after a
+        charged move (a 0-turn switch)."""
         if max(view.me.entered, view.foe_entered) >= view.turn - 2:
             return True
-        return self.switch_at != "start" and view.turn == self.last_charged + 1
+        return self.switch_at != "start" and view.pause
 
     def likely_battles(self, view: View, k: int = 6) -> list[Battle]:
         """The battle filled in from the k likeliest particles with different moves for the
@@ -538,6 +546,8 @@ class Planner:
         return sure_hold(self.likely_battles(view), view.side, careful)
 
     def act(self, view: View) -> tuple[str, int]:
+        if view.pause:
+            return self.pause_choice(view)
         if self.endgame and not self.oracle:
             dp = self.endgame.player(view, self.belief)
             if dp is not None:
@@ -573,6 +583,17 @@ class Planner:
         best = self._best(view, cands, lambda b, a, ctrls: None, cands.index(default), first=True, zs=zs)
         return WAIT if best[0] == "catch" else FAST if best[0] == "farm" else best
 
+    def pause_choice(self, view: View) -> tuple[str, int]:
+        """The pause after a charged move: switch now, free (the Pokémon coming in plays the next
+        turn, and they see it before choosing theirs), or stay (WAIT). They choose at the same time."""
+        if not self.key_moment(view):
+            return WAIT
+        cands = view.legal_actions()
+        default = self.default.act(view)
+        if default not in cands:
+            default = WAIT
+        return self._best(view, cands, lambda b, a, ctrls: None, cands.index(default), first=True)
+
     def shield(self, view: View, move: Move) -> bool:
         if view.me.shields == 0:
             return False
@@ -593,7 +614,7 @@ class Planner:
         if len(bench) == 1:
             return bench[0]
         default = bench.index(self.default.replace(view))
-        return self._best(view, bench, lambda b, i, ctrls: b.switch_in(view.side, i, timer=False), default)
+        return self._best(view, bench, lambda b, i, ctrls: b.finish_replace(view.side, i, ctrls), default)
 
     # Rollouts -----------------------------------------------------------------------------
 

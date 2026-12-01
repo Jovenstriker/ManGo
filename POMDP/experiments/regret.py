@@ -130,13 +130,25 @@ def evaluate(args):
             b = battle_at(gd, rb, d.turn + 1, active=d.fainted)
             b.sides[0].mon.hp = 0
         else:
-            b = battle_at(gd, rb, d.turn, energy=d.energy if d.kind == "act" else None)
+            # A switch right after a charged move was a free one, in the pause before this turn.
+            free = (d.kind == "act" and d.choice[0] == "switch"
+                    and rb.snapshots[d.turn]["last_charged"] == d.turn - 1)
+            b = battle_at(gd, rb, d.turn, energy=d.energy if d.kind == "act" else None, pause=free)
         view = b.view(0)
         me = b.sides[0]
         if me.mon.hp <= 0 and d.kind != "replace":
             continue
         ids = [m.species.id for m in me.mons]
-        if d.kind == "act":
+        if d.kind == "act" and view.pause:   # the free switch: against staying in, and the other switch
+            kind, arg = d.choice
+            cands = view.legal_actions()
+            mine = SWITCH(ids.index(arg)) if arg in ids else None
+            if mine not in cands:
+                continue
+
+            def run(n, keep, view=view, cands=cands):
+                return planner.outcomes(view, cands, first=True, rollouts=n, keep=keep)
+        elif d.kind == "act":
             cands = [FAST] + [CHARGED(i) for i, c in enumerate(me.mon.charged) if me.mon.energy >= c.energy]
             if me.switch_timer == 0:
                 cands += [SWITCH(i) for i in me.bench()]

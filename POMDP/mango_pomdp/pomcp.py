@@ -19,7 +19,8 @@ Here:
   decisions follow the tree, one per option, while it has visits there, then the rollout
   policy. With `depth=0` this is exactly the rollout planner.
 - **Nodes are decisions that matter,** not every half-second turn: a free turn where a
-  charged move is affordable, a switch moment (a new matchup or a 0-turn switch), or a catch
+  charged move is affordable, a switch moment (a new matchup or the pause after a charged
+  move, where a switch is free), or a catch
   window (their counted energy within one fast move of a throw), plus shield prompts and
   replacements. Between them, fast moves. That keeps a battle to tens of nodes, not hundreds.
 - **Observations are what's on screen at the next decision,** coarsened so that similar
@@ -41,7 +42,8 @@ Here:
 simulation (keep fast moving or throw, which move, and shield or not, without knowing which
 move is coming) follow it instead of a model of how you play, and it picks what's worst for the
 bot, so the search works out your best replies along with its own. With `all_decisions`, your
-switches, waits to catch a throw and picks after a faint are in it too. Each tree is keyed by its
+switches (the free ones in the pause after a charged move too), waits to catch a throw and picks
+after a faint are in it too. Each tree is keyed by its
 own side's view, so a choice never depends on one the other side makes on the same turn. Your
 other decisions, and both sides' play past the trees, are the mirror opponent's default play. Its
 own shield decisions are blind as well: each simulation draws the move you threw from the ones
@@ -132,14 +134,24 @@ class _TreeCtl:
             self.live = False
         return choice
 
+    def _pause(self, view, default, key):
+        """The pause after a charged move: switch for free or stay, from the tree."""
+        legal = view.legal_actions()
+        if default not in legal:
+            default = WAIT
+        choice = self._choose((key, _seen(view)), legal, default)
+        return default if choice is None else choice
+
     def act(self, view):
         default = self.rollout.act(view)
         if not self.live:
             return default
+        if view.pause:
+            return self._pause(view, default, "pause")
         legal = view.legal_actions()
         cands = [a for a in legal if a[0] in ("fast", "charged")]
         switches = [a for a in legal if a[0] == "switch"]
-        moment = max(view.me.entered, view.foe_entered) >= view.turn - 2 or view.turn == view.last_charged + 1
+        moment = max(view.me.entered, view.foe_entered) >= view.turn - 2
         near = bool(switches) and next_throw(self.b, 1 - view.side, self.style) is not None
         if switches and (moment or near):
             cands += switches
@@ -186,12 +198,14 @@ class _FoeTreeCtl(_TreeCtl):
         default = self.rollout.act(view)
         if not self.live:
             return default
+        if view.pause:   # your free switch after a charged move: in your tree only with `everything`
+            return self._pause(view, default, "foe-pause") if self.everything else default
         legal = view.legal_actions()
         cands = [a for a in legal if a[0] in ("fast", "charged")]
         near = False
         if self.everything:
             switches = [a for a in legal if a[0] == "switch"]
-            moment = max(view.me.entered, view.foe_entered) >= view.turn - 2 or view.turn == view.last_charged + 1
+            moment = max(view.me.entered, view.foe_entered) >= view.turn - 2
             near = bool(switches) and next_throw(self.b, 1 - view.side, self.s.rollout_style) is not None
             if switches and (moment or near):
                 cands += switches

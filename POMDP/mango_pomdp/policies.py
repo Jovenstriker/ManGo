@@ -187,6 +187,8 @@ class Heuristic:
             sw = self.switch_choice(view)
             if sw is not None:
                 return SWITCH(sw)
+        if view.pause:
+            return WAIT   # the free switch after a charged move: stays in
         probs = throw_probs(self.style, self.throw_context(view), self.eps)
         choice = self.rng.choices(list(probs), list(probs.values()))[0]
         return FAST if choice is None else CHARGED(choice)
@@ -253,6 +255,8 @@ class RandomPlayer:
         self.rng = random.Random(seed)
 
     def act(self, view: View) -> tuple[str, int]:
+        if view.pause:   # the free switch after a charged move: switch or stay, at random
+            return self.rng.choice(view.legal_actions())
         return self.rng.choice([a for a in view.legal_actions() if a != WAIT])   # never idles, like the styles
 
     def shield(self, view: View, move: Move) -> bool:

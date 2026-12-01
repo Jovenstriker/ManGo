@@ -131,6 +131,8 @@ class Human:
         self.auto = False
         self._news()
         self._board(view)
+        if view.pause:
+            self.say("  The pause after a charged move: a free switch. s1/s2 to switch, Enter to stay in")
         legal = view.legal_actions()
         bench = view.me.bench()
         while True:

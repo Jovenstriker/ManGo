@@ -319,9 +319,8 @@ class Belief:
     # Determinizing ------------------------------------------------------------------------
 
     def see(self, view: View) -> None:
-        """Takes in an opponent Pokémon that's on screen before its "enter" event arrives: one
-        that came in with a 0-turn switch and acts on the same turn, before the turn's events
-        are reported."""
+        """Takes in an opponent Pokémon that's on screen before its "enter" event arrives (a
+        controller can be asked before the events of a step are reported)."""
         sid = view.foe_species.id
         if sid not in self.revealed:
             self._foe_event(Event(view.turn, 1 - self.me, "enter", sid))
@@ -362,7 +361,8 @@ class Belief:
         foe.fast_due = view.turn + lands if lands >= 0 else -1
         foe.entered = view.foe_entered
         sides = [view.me.clone(), foe] if view.side == 0 else [foe, view.me.clone()]
-        return Battle.from_sides(sides, view.turn, view.clock, view.seen_copy(), seed, view.last_charged)
+        return Battle.from_sides(sides, view.turn, view.clock, view.seen_copy(), seed, view.last_charged,
+                                 pause=view.pause)
 
 
 class Oracle(Belief):

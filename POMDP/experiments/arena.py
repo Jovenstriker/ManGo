@@ -79,6 +79,7 @@ BLIND = ("planner-list-mixed", "pomcp-list-mixed")
 OPPONENTS = {
     "planner-list": "Rollout planner that knows PvPoke's top teams",
     "planner-list-mirror": "Rollout planner that assumes you play like it does; 1v1 endgames played exactly",
+    "planner-list-mirror-20": "The same, but not sure of your exact reply (20% random): you play well by the situation, no type",
     "equilibrium-list": "Each turn solved as a game against your best reply; no guess at how you play; shields blind",
     "planner-list-mixed": "Rollout planner, top teams, weighs five opponent styles",
     "pomcp-list-mixed": "POMCP: the same, with a search tree over its later decisions",
@@ -751,8 +752,19 @@ class Game:
         if e.kind == "charged":
             how = ("shielded" if e.info["shielded"] else "blocked by Disguise" if e.info["disguise"]
                    else f"{e.info['damage']} damage")
+            text = f"{whose} {name} used {e.move.name}: {how}"
+            if e.info.get("cmp"):
+                # Both threw on the same turn: say who went first, and why.
+                other, other_name = ("Their" if e.side == 0 else "Your"), gd.species[e.info["target"]].name
+                why = "higher attack" if e.info["cmp_by"] == "attack" else "a coin flip, equal attack"
+                if e.info["cmp"] == "first":
+                    text = f"CMP: both threw at once and {whose.lower()} {name} went first ({why}). " + text
+                    if e.info.get("cmp_canceled"):
+                        text += f". {other} {other_name}'s {gd.moves[e.info['cmp_canceled']].name} never went off"
+                else:
+                    text = f"CMP: both threw at once and {other.lower()} {other_name} went first ({why}). " + text
             return {"kind": "charged", "who": who, "turn": e.turn, "type": e.move.type, "damage": e.info["damage"],
-                    "shielded": e.info["shielded"], "text": f"{whose} {name} used {e.move.name}: {how}"}
+                    "shielded": e.info["shielded"], "cmp": e.info.get("cmp"), "text": text}
         if e.kind == "gulp":
             return {"kind": "gulp", "who": who, "turn": e.turn, "damage": e.info["damage"],
                     "text": f"{whose} Cramorant's Gulp Missile: {e.info['damage']} damage"}

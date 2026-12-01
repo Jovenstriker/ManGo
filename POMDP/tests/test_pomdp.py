@@ -1,5 +1,6 @@
 """cd POMDP && python3 -m unittest discover tests"""
 import csv
+import math
 import random
 import unittest
 
@@ -451,6 +452,82 @@ class PlannerTests(unittest.TestCase):
         hold(4)
         self.assertLess(ice_beam(), before - 0.1)
 
+    def test_a_noisy_mirror_isnt_sure_of_your_reply(self):
+        from mango_pomdp.planner import Planner, _Noisy
+        b = Battle([[mon("medicham"), mon("registeel")], [mon("azumarill"), mon("swampert")]], seed=0)
+        azu = b.sides[1].mon
+        azu.energy = 100
+        view = b.view(1)
+        throws = [a for a in view.legal_actions() if a[0] in ("fast", "charged")]
+
+        class Always:   # a base policy that always switches and always shields
+            def act(self, view):
+                return ("switch", 1)
+
+            def shield(self, view, move):
+                return True
+
+            def replace(self, view):
+                return 1
+
+        never = _Noisy(Always(), 0.0, seed=1)
+        self.assertEqual(never.act(view), ("switch", 1))
+        self.assertTrue(never.shield(view, b.sides[0].mon.charged[0]))
+        always = _Noisy(Always(), 1.0, seed=1)
+        seen = {always.act(view) for _ in range(200)}
+        self.assertEqual(seen, set(throws))                   # any fast or charged move, never the switch
+        self.assertFalse(always.shield(view, b.sides[0].mon.charged[0]))
+        p = Planner(gd, prior, rollouts=2, styles=("mirror",), seed=1, mirror_eps=0.2)
+        p.start(0)
+        self.assertIsInstance(p._their_policy(5, "mirror", b), _Noisy)
+        from mango_pomdp.match import make_player
+        twenty = make_player("planner-list-mirror-20", gd, prior, 1, rollouts=2, teams=[])
+        self.assertEqual((twenty.mirror_eps, twenty.styles), (0.2, ("mirror",)))
+        sure = Planner(gd, prior, rollouts=2, styles=("mirror",), seed=1)   # the default: no randomness
+        sure.start(0)
+        self.assertNotIsInstance(sure._their_policy(5, "mirror", b), _Noisy)
+
+    def test_the_quantal_solver_runs_from_coin_flips_to_the_equilibrium(self):
+        from mango_pomdp.equilibrium import solve_game, solve_logit
+        rng = random.Random(1)
+        for _ in range(40):
+            n, m = rng.randint(1, 5), rng.randint(1, 5)
+            M = [[rng.uniform(-1, 1) for _ in range(m)] for _ in range(n)]
+            x, y, _ = solve_logit(M, 0.0, 0.0)
+            for p in x + y:
+                self.assertAlmostEqual(p, 1 / len(x) if p in x else 1 / len(y), places=6)
+            self.assertEqual(solve_logit(M, 300.0, 300.0)[2], solve_game(M)[2])   # past SHARPEST: minimax
+            for lr, lc in ((30.0, 10.0), (30.0, 30.0)):
+                _, _, v = solve_logit(M, lr, lc)   # within the entropy terms of the minimax value
+                self.assertLessEqual(abs(v - solve_game(M)[2]), math.log(n) / lr + math.log(m) / lc + 1e-6)
+            x, y, _ = solve_logit(M, 10.0, 10.0)
+            # A fixed point: each mix is the logit answer to the other's.
+            ux = [sum(M[i][j] * y[j] for j in range(m)) for i in range(n)]
+            uy = [-sum(M[i][j] * x[i] for i in range(n)) for j in range(m)]
+            for j in range(m):
+                want = math.exp(10 * uy[j]) / sum(math.exp(10 * u) for u in uy)
+                self.assertAlmostEqual(y[j], want, delta=1e-4)
+            for i in range(n):
+                want = math.exp(10 * ux[i]) / sum(math.exp(10 * u) for u in ux)
+                self.assertAlmostEqual(x[i], want, delta=1e-4)
+        # Their sharpness shows in how they split close options: sloppier, closer to a coin flip.
+        M = [[0.2, -0.1], [-0.3, 0.1]]
+        sharp = solve_logit(M, 30, 30)[1]
+        sloppy = solve_logit(M, 30, 2)[1]
+        self.assertLess(abs(sloppy[0] - 0.5), abs(sharp[0] - 0.5))
+
+    def test_the_quantal_player_guesses_no_type(self):
+        from mango_pomdp.match import make_player
+        b = Battle([[mon("medicham"), mon("registeel")], [mon("azumarill"), mon("swampert")]], seed=0)
+        bot = make_player("quantal", gd, prior, 1, rollouts=2)
+        bot.start(0)
+        bot.observe(b.log)
+        self.assertEqual(set(bot.belief.style_posterior()), {"none"})
+        self.assertIn(bot.act(b.view(0)), b.view(0).legal_actions())
+        b.sides[1].mon.energy = 100
+        bot.belief.counter.energy[b.sides[1].mon.species.id] = 100
+        self.assertIn(bot.shield(b.view(0), b.sides[1].mon.charged[0]), (True, False))
+
     def test_the_endgame_plays_the_exact_1v1_solution(self):
         from mango_pomdp.duel import DuelPlayer
         from mango_pomdp.planner import Planner
@@ -692,10 +769,50 @@ class FormTests(unittest.TestCase):
             return None if i is None else marowak.charged[i].name
 
         self.assertIsNone(throw(40, jumpluff))   # Bone Club does 8: no bait while Rock Slide is out of reach
-        self.assertEqual(throw(50, jumpluff), "Bone Club")   # now it could be Rock Slide
+        # Rock Slide is in reach, but at 55 of a full Jumpluff's 153 HP it isn't worth a shield: there's
+        # nothing to bait toward, so throw it. Once it would knock Jumpluff out, the bait is on.
+        self.assertEqual(throw(50, jumpluff), "Rock Slide")
+        self.assertEqual(throw(50, jumpluff, hp=50), "Bone Club")
         self.assertEqual(throw(40, jumpluff, hp=5), "Bone Club")   # it would knock them out
         self.assertEqual(throw(40, melmetal), "Bone Club")   # super effective: the best move anyway
         self.assertEqual(throw(50, jumpluff, shields=0), "Rock Slide")   # no shields: the bigger hit
+
+    def test_a_cmp_tie_says_who_went_first(self):
+        # Swampert (more attack) and Medicham both throw on the same turn: Swampert goes first.
+        def tie(medicham_hp=None):
+            b = Battle([[mon("swampert")], [mon("medicham")]], seed=0, shields=0)
+            for side in b.sides:
+                side.mon.energy = 100
+            if medicham_hp:
+                b.sides[1].mon.hp = medicham_hp
+            self.assertTrue(b.wins_cmp(0))
+            b.step([Scripted([CHARGED(0)]), Scripted([CHARGED(0)])])
+            return [e for e in b.log if e.kind == "charged"]
+
+        first, second = tie()
+        self.assertEqual((first.side, first.info["cmp"], first.info["cmp_by"]), (0, "first", "attack"))
+        self.assertEqual((second.side, second.info["cmp"]), (1, "second"))
+        (only,) = tie(medicham_hp=1)   # Swampert's move knocks Medicham out: its own never goes off
+        self.assertEqual(only.info["cmp_canceled"], mon("medicham").charged[0].id)
+        b = Battle([[mon("swampert")], [mon("medicham")]], seed=0)
+        b.sides[0].mon.energy = 100
+        b.step([Scripted([CHARGED(0)]), Scripted()])
+        self.assertNotIn("cmp", next(e for e in b.log if e.kind == "charged").info)   # no tie, nothing to say
+
+    def test_the_baiter_baits_only_toward_a_move_worth_shielding(self):
+        # Your last game: Stunfisk's Discharge does 15 to your Hippowdon, Mud Bomb 45 of its 142 HP.
+        # Mud Bomb isn't worth a shield, so there's nothing to bait toward: throw Mud Bomb.
+        from mango_pomdp.policies import ThrowContext, preferred_throw
+        stunfisk = mega_mon("stunfisk", "THUNDER_SHOCK", "DISCHARGE", "MUD_BOMB")
+        hippowdon = mega.species["hippowdon"]
+
+        def throw(hp=134, me=148, incoming=None, shields=2):
+            ctx = ThrowContext(stunfisk.species, stunfisk.charged, 50, 0, hippowdon, hp, 0, shields, me, incoming)
+            return stunfisk.charged[preferred_throw("baiter", ctx)].name
+
+        self.assertEqual(throw(), "Mud Bomb")
+        self.assertEqual(throw(hp=40), "Discharge")             # now Mud Bomb knocks it out: bait
+        self.assertEqual(throw(hp=40, me=5, incoming=6), "Mud Bomb")   # about to faint: no later throw
 
     def test_shielding_keeps_cramorants_catch(self):
         cramorant = mega_mon("cramorant", "PECK", "DIVE", "FLY")
@@ -1115,6 +1232,16 @@ class ArenaTests(unittest.TestCase):
         self.assertEqual(by.pop("all teams"), 3)
         self.assertEqual(sorted(by.values()), [1, 2])
         self.assertTrue(all("/" in team for team in by))   # shown by its Pokémon
+
+    def test_the_page_says_who_won_a_cmp_tie(self):
+        from mango_pomdp.battle import Event
+        g = self.game()
+        e = Event(5, 1, "charged", "medicham", mega.moves["ICE_PUNCH"],
+                  {"shielded": False, "disguise": False, "damage": 30, "target": "swampert",
+                   "cmp": "first", "cmp_by": "attack", "cmp_canceled": "HYDRO_CANNON"})
+        text = g._line(e)["text"]
+        self.assertTrue(text.startswith("CMP: both threw at once and their Medicham went first (higher attack)"))
+        self.assertIn("Your Swampert's Hydro Cannon never went off", text)
 
     def test_your_record_is_kept_for_each_bot_and_starts_over_with_new_bots(self):
         import json

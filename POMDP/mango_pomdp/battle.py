@@ -14,7 +14,7 @@ Each turn:
   3. Fast moves register on their last turn (duration − 1 turns after they're used): damage to
      the opponent, energy to the user. A 1-turn move registers the turn it's used.
   4. Charged moves go first, before any fast move landing that turn, in CMP order (higher attack
-     first). A charged move interrupts every fast move in progress, including one the opponent
+     first, a coin flip if equal; the charged events say so: info "cmp", "cmp_by", "cmp_canceled"). A charged move interrupts every fast move in progress, including one the opponent
      starts this same turn (the sneak ManGo counts), or one registering this turn: each lands
      right after the charged move, damage and energy, unless the charged move knocked its user
      out, which cancels it ("floating" fast moves in PvPoke's Battle.js). Then every cooldown
@@ -284,16 +284,30 @@ class Battle:
                 side.fast_due = t + side.mon.fast.turns - 1
                 side.busy_until = t + side.mon.fast.turns
 
+        cmp = None   # both threw this turn: how the order was settled
         if len(queued) == 2:
             a0, a1 = (self._attack_stat(s) for s in (0, 1))
+            cmp = "coin flip" if a1 == a0 else "attack"
             if a1 > a0 or (a1 == a0 and self.rng.random() < 0.5):
                 queued.reverse()
         charged_used = False
-        for s, i in queued:
+        landed = []
+        for k, (s, i) in enumerate(queued):
             mon = self.sides[s].mon
             if mon.hp <= 0 or self.sides[1 - s].mon.hp <= 0:
                 continue
-            charged_used |= self.land_charged(s, mon.charged[i], controllers)
+            start = len(self.log) if self.log is not None else 0
+            used = self.land_charged(s, mon.charged[i], controllers)
+            charged_used |= used
+            if cmp and used and self.log is not None:
+                # Mark the tie on the event, for the screen: who went first, and why.
+                e = next(e for e in self.log[start:] if e.kind == "charged")
+                e.info.update({"cmp": "first" if k == 0 else "second", "cmp_by": cmp})
+                landed.append((k, e))
+        if cmp and len(landed) == 1 and landed[0][0] == 0:
+            s2, i2 = queued[1]   # the second never went off: the first knocked its Pokémon out
+            mon2 = self.sides[s2].mon
+            landed[0][1].info["cmp_canceled"] = mon2.base_move(mon2.charged[i2]).id
         # Fast moves registering this turn. After a charged move they've already landed, right after it.
         for s in (0, 1):
             if self.sides[s].fast_due == t:

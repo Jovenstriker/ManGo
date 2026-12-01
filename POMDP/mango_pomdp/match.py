@@ -10,8 +10,12 @@ from .team_prior import TeamListPrior, TeamPrior, TeamSpec, build_team
 
 PLAYERS = ("random", *STYLES, "planner", "planner-flat", "planner-1style", "planner-list", "oracle",
            "planner-learned", "planner-list-learned", "planner-mixed", "planner-list-mixed",
-           "pomcp", "pomcp-mixed", "pomcp-list-mixed", "planner-mirror", "planner-list-mirror",
-           "equilibrium", "equilibrium-list")
+           "pomcp", "pomcp-mixed", "pomcp-list-mixed", "planner-mirror", "planner-list-mirror", "planner-list-mirror-20",
+           "equilibrium", "equilibrium-list", "quantal", "quantal-list")
+
+# How sharp the quantal players take you to be (equilibrium.solve_logit): an option worth 0.1 more to
+# you (about 5 points of win chance) is e^(0.1 × QUANTAL_LAM) times as likely.
+QUANTAL_LAM = 10.0
 
 
 POMCP_SETTINGS = {"depth": int, "c": float, "lean": float, "fpu": float}
@@ -96,6 +100,18 @@ def make_player(name: str, gd: GameData, prior: TeamPrior, seed: int,
     # The opponent assumed to play like the planner itself, and a 1v1 endgame played exactly.
     if name == "planner-mirror":
         return Planner(gd, prior, rollouts=rollouts, styles=("mirror",), endgame=True, seed=seed, name=name, **kw)
+    if name == "quantal":   # the equilibrium player, taking you to pick by situation, better options likelier
+        from .equilibrium import Equilibrium
+        return Equilibrium(gd, prior, rollouts=rollouts, seed=seed, name=name, lam=QUANTAL_LAM, **kw)
+    if name == "quantal-list":
+        from .equilibrium import Equilibrium
+        return Equilibrium(gd, TeamListPrior(gd, teams, fallback=prior, listed_share=listed_share), rollouts=rollouts,
+                           seed=seed, name=name, lam=QUANTAL_LAM, **kw)
+    if name == "planner-list-mirror-20":
+        # The same, but in its rollouts you choose at random a fifth of the time: it expects you to play
+        # well by the situation, with no type, without betting everything on your exact reply.
+        return Planner(gd, TeamListPrior(gd, teams, fallback=prior, listed_share=listed_share), rollouts=rollouts,
+                       styles=("mirror",), endgame=True, mirror_eps=0.2, seed=seed, name=name, **kw)
     if name == "planner-list-mirror":
         return Planner(gd, TeamListPrior(gd, teams, fallback=prior, listed_share=listed_share), rollouts=rollouts, styles=("mirror",),
                        endgame=True, seed=seed, name=name, **kw)

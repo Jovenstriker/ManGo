@@ -38,6 +38,8 @@ class ThrowContext:
     target_hp: int
     target_def_stage: int
     target_shields: int
+    hp: int | None = None         # the thrower's HP, and what the target's next fast move would take
+    incoming: int | None = None   # off it (None when that move hasn't been seen)
 
 
 @dataclass(slots=True)
@@ -98,12 +100,19 @@ def preferred_throw(style: str, ctx: ThrowContext) -> int | None:
     if style == "shielder":
         return cheapest if ctx.target_shields else max(affordable, key=lambda i: dmg[i])
     if style == "baiter":
+        if ctx.hp is not None and ctx.incoming is not None and ctx.hp <= ctx.incoming:
+            # Their next fast move knocks it out: there's no later throw to bait for. Hit hardest.
+            return max(affordable, key=lambda i: dmg[i])
         if ctx.target_shields:
-            # A bait only works if it's credible: they count your energy, so the bigger move has to
-            # be affordable too (they can't tell which is coming), or the cheap move has to be a
+            # What they'd shield (the baiter's own shield rule): a knockout or a big hit.
+            worth = [d >= ctx.target_hp or d >= 0.4 * ctx.target.hp for d in dmg]
+            if best in affordable:
+                # A bait only works if the move it could be is worth a shield. If it isn't, there's
+                # nothing to bait them into: hit hardest.
+                return cheapest if worth[best] else best
+            # They count your energy, so with the bigger move out of reach the cheap one has to be a
             # threat on its own. Otherwise keep fast moving toward the bigger one.
-            threat = dmg[cheapest] >= ctx.target_hp or dmg[cheapest] >= 0.4 * ctx.target.hp
-            return cheapest if best == cheapest or best in affordable or threat else None
+            return cheapest if best == cheapest or worth[cheapest] else None
         if kills:
             return min(kills, key=lambda i: ctx.charged[i].energy)
         return best if best in affordable else None
@@ -168,8 +177,10 @@ class Heuristic:
 
     def throw_context(self, view: View) -> ThrowContext:
         mon = view.mon
+        fast = view.foe_seen().get(view.foe_species.id, {}).get("fast")   # their fast move, once seen
+        incoming = damage(fast, view.foe_species, mon.species, view.foe_stages[0], mon.def_stage) if fast else None
         return ThrowContext(mon.species, mon.charged, mon.energy, mon.atk_stage,
-                            view.foe_species, view.foe_hp, view.foe_stages[1], view.foe_shields)
+                            view.foe_species, view.foe_hp, view.foe_stages[1], view.foe_shields, mon.hp, incoming)
 
     def act(self, view: View) -> tuple[str, int]:
         if self.switches and view.can_switch:

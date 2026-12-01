@@ -24,11 +24,82 @@ what you reveal, never from how you play (its one style, "none", says nothing ab
 """
 from __future__ import annotations
 
+import math
+
 from .battle import CHARGED, FAST, SWITCH, WAIT, View
 from .gamedata import damage
 from .opponent_model import cheap_big
 from .planner import Planner, _Catcher, _Farmer, _First, _Holder
 from .policies import Heuristic, Timed
+
+
+def _softmax(zs: list[float]) -> list[float]:
+    top = max(zs)
+    es = [math.exp(z - top) for z in zs]
+    total = sum(es)
+    return [e / total for e in es]
+
+
+SHARPEST = 50.0   # above this the logit equilibrium is the minimax one, as near as matters
+
+
+def solve_logit(M: list[list[float]], lam_row: float, lam_col: float,
+                iters: int = 5000, tol: float = 1e-9) -> tuple[list[float], list[float], float]:
+    """Quantal response (logit) equilibrium of the zero-sum game M (M[i][j] pays the row player): each
+    player picks each option with probability proportional to exp(λ × its value to them), against the
+    other's mix. λ is how sharp a player is: 0 picks at random, and as λ grows the mixes approach the
+    minimax equilibrium; past SHARPEST it is solved as that (solve_game). Returns (x, y, value): the
+    row's mix, the column's, and x·M·y.
+
+    The row's mix is the maximum of a concave function, F(x) = H(x)/λr − (1/λc)·log Σ_j exp(−λc·(Mᵀx)_j)
+    (its value against the column's logit answer, plus its own entropy), and the maximum is where
+    x = softmax(λr·M·y) with y = softmax(−λc·Mᵀx). It climbs F by steps of log x toward λr·M·y,
+    halving the step whenever F wouldn't go up."""
+    n, m = len(M), len(M[0])
+    if max(lam_row, lam_col) > SHARPEST:
+        return solve_game(M)
+
+    def col(x):
+        if lam_col == 0:
+            return [1.0 / m] * m
+        return _softmax([-lam_col * sum(M[i][j] * x[i] for i in range(n)) for j in range(m)])
+
+    def value(x, y):
+        return sum(x[i] * M[i][j] * y[j] for i in range(n) for j in range(m))
+
+    if lam_row == 0:
+        x = [1.0 / n] * n
+        y = col(x)
+        return x, y, value(x, y)
+
+    def F(x):
+        h = -sum(p * math.log(p) for p in x if p > 0) / lam_row
+        if lam_col == 0:
+            return h + sum(x[i] * sum(M[i]) / m for i in range(n))
+        u = [-lam_col * sum(M[i][j] * x[i] for i in range(n)) for j in range(m)]
+        top = max(u)
+        return h - (top + math.log(sum(math.exp(v - top) for v in u))) / lam_col
+
+    z = [0.0] * n
+    x = _softmax(z)
+    f, step = F(x), 1.0
+    for _ in range(iters):
+        y = col(x)
+        target = [lam_row * sum(M[i][j] * y[j] for j in range(m)) for i in range(n)]
+        if max(abs(a - b) for a, b in zip(x, _softmax(target))) < tol:
+            break
+        while step > 1e-12:
+            nz = [a + step * (b - a) for a, b in zip(z, target)]
+            nx = _softmax(nz)
+            nf = F(nx)
+            if nf >= f - 1e-15:
+                z, x, f, step = nz, nx, nf, min(1.0, step * 2)
+                break
+            step *= 0.5
+        else:
+            break
+    y = col(x)
+    return x, y, value(x, y)
 
 
 def solve_game(M: list[list[float]]) -> tuple[list[float], list[float], float]:
@@ -112,12 +183,21 @@ class Equilibrium(Planner):
     `rollouts` is the number of play-outs per pair of choices."""
 
     def __init__(self, gd, prior, rollouts: int = 12, seed: int | None = None, name: str = "equilibrium",
-                 play_eps: float = 0.1, anchor: float | None = None, informed_shield: bool = False, **kw):
+                 play_eps: float = 0.1, anchor: float | None = None, informed_shield: bool = False,
+                 lam: float | None = None, lam_self: float = 30.0, **kw):
         """`play_eps`: how often the play-outs choose at random, for both sides. `anchor`: keep the
         default policy's action unless the equilibrium beats it by that many standard errors.
-        `informed_shield` (a diagnostic, not fair play): shield knowing which move is coming."""
+        `informed_shield` (a diagnostic, not fair play): shield knowing which move is coming.
+        `lam`: how sharp it takes you to be. None: you always play your best (the minimax game). A
+        number: quantal response, where you pick each option with probability proportional to
+        exp(lam × its value to you), judged in the situation at hand, so a better option is likelier
+        and a close call is close to a coin flip (solve_logit). `lam_self` is its own sharpness there."""
         super().__init__(gd, prior, rollouts=rollouts, styles=("none",), seed=seed, name=name, **kw)
         self.play_eps, self.anchor, self.informed_shield = play_eps, anchor, informed_shield
+        self.lam, self.lam_self = lam, lam_self
+
+    def _solve(self, M):
+        return solve_game(M) if self.lam is None else solve_logit(M, self.lam_self, self.lam)
         self.last_value: float | None = None   # the value of the last game it solved, for checking
 
     # Building and solving the games ------------------------------------------------------------
@@ -210,7 +290,7 @@ class Equilibrium(Planner):
             return rows[0]
         cols = self._their_options(view)
         samples = self._samples(view, rows, cols)
-        x, y, v = solve_game(_mean(samples))
+        x, y, v = self._solve(_mean(samples))
         self.last_value = v
         if self.anchor is not None:
             default = self.default.act(view)
@@ -258,7 +338,7 @@ class Equilibrium(Planner):
         if not cols:   # no sampled moveset fits the count: shield below half HP
             return view.mon.hp < 0.5 * view.mon.max_hp
         M = [[sums[i][j] / counts[j] for j in cols] for i in (0, 1)]
-        x, _, v = solve_game(M)
+        x, _, v = self._solve(M)
         self.last_value = v
         return self.rng.random() < x[1]
 

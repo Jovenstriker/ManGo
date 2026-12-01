@@ -88,7 +88,8 @@ def next_throw(b: Battle, s: int, style: str) -> tuple[int, Move] | None:
         if style == "learned":
             return _learned_throw(b, s, min(energy, MAX_ENERGY))
         ctx = ThrowContext(mon.species, mon.charged, min(energy, MAX_ENERGY), mon.atk_stage,
-                           target.species, target.hp, target.def_stage, other.shields)
+                           target.species, target.hp, target.def_stage, other.shields, mon.hp,
+                           damage(target.fast, target.species, mon.species, target.atk_stage, mon.def_stage))
         i = preferred_throw(style, ctx)
         return None if i is None else mon.charged[i]
 
@@ -212,6 +213,31 @@ def sure_hold(battles: list[Battle], side: int, careful: bool = False) -> bool:
         if not ko or not _Holder(None, b, side, careful).holds(min(ko, key=lambda c: c.energy)):
             return False
     return bool(battles)
+
+
+class _Noisy:
+    """A policy that, `eps` of the time, chooses at random instead: any fast or charged move it can
+    afford in place of what it would have done (so a switch it planned, a catch say, doesn't happen),
+    and the other answer on a shield. For an opponent model that isn't sure of their exact reply."""
+
+    def __init__(self, base, eps: float, seed: int):
+        self.base, self.eps, self.rng = base, eps, random.Random(seed)
+        self.name = getattr(base, "name", "noisy")
+
+    def act(self, view):
+        a = self.base.act(view)
+        if self.rng.random() < self.eps:
+            return self.rng.choice([x for x in view.legal_actions() if x[0] in ("fast", "charged")])
+        return a
+
+    def shield(self, view, move):
+        s = self.base.shield(view, move)
+        if view.mon.form == "disguised":
+            return s   # nobody shields into Mimikyu's Disguise
+        return (not s) if self.rng.random() < self.eps else s
+
+    def replace(self, view):
+        return self.base.replace(view)
 
 
 class _Catcher:
@@ -391,13 +417,16 @@ class Planner:
                  seed: int | None = None, oracle: tuple[TeamSpec, str] | None = None, name: str = "planner",
                  z: float = 1.0, margin_weight: float = 0.2, switch_at: str = "any",
                  rollout_catch: bool = True, timing: bool = True, z_extra: float = 3.0, farm: bool = True,
-                 endgame: bool = False, farm_rollouts: bool = True, hold: bool = True):
+                 endgame: bool = False, farm_rollouts: bool = True, hold: bool = True, mirror_eps: float = 0.0):
         """`styles` are the opponents the belief weighs; "mirror" is one who plays like this
         planner's own default policy. With `endgame`, a 1v1 (one Pokémon left each) is played by
         the exact solver instead (_Endgame). With `farm_rollouts`, both sides in its rollouts farm
         down when that's plainly right (_Farmer). With `hold`, both sides in its rollouts hold a
         knockout for extra farm when they can still throw first (_Holder, which counts CMP), and so
-        does the planner itself whenever that's safe on every likely version of your side."""
+        does the planner itself whenever that's safe on every likely version of your side.
+        `mirror_eps`: how often the "mirror" opponent in its rollouts chooses at random (_Noisy),
+        so it isn't certain of your exact reply."""
+        self.mirror_eps = mirror_eps
         self.farm_rollouts, self.hold = farm_rollouts, hold
         if switch_at not in SWITCH_AT:
             raise ValueError(f"switch_at must be one of {SWITCH_AT}")
@@ -595,7 +624,7 @@ class Planner:
                 theirs = Timed(theirs)
             if self.rollout_catch and self.switch_at in ("catch", "any"):
                 theirs = _Catcher(theirs, b, 1 - self.side, self.rollout_style)
-            return theirs
+            return _Noisy(theirs, self.mirror_eps, seed + 2) if self.mirror_eps else theirs
         if style == "learned":   # the model fitted on your recorded opponents (opponent_model)
             from .opponent_model import Learned, default_model
             model = default_model()

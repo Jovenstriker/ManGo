@@ -10,6 +10,7 @@ The output goes to data/local/results/ unless given as a path. Environment:
   SEED_BASE  the team pairs: pair k is drawn from random.Random(SEED_BASE + k) (default 9000, the
              set the bots were developed on; the confirmation runs used 30000, the compute-matched
              and second-tree runs 50000)
+  MATCHUPS   only these matchups instead of every pair of bots: "a/b,a/b,..."
   FOCUS      only matchups with a bot whose name starts so; VS: ... and only against these bots
   WORKERS    processes (default: one per core)
   RESUME     an earlier results file: keep its finished pairs among these bots and skip them
@@ -149,7 +150,12 @@ def main(argv):
     bots = argv[3].split(",") if len(argv) > 3 else ["pomcp-list-both", "pomcp-list-both-all", "planner-list-mirror-20",
                                                      "planner-list", "pomcp-list-mixed"]
     path.parent.mkdir(parents=True, exist_ok=True)
-    jobs = [(a, b, k, rollouts) for a, b in combinations(bots, 2) for k in range(pairs)]
+    if os.environ.get("MATCHUPS"):
+        matchups = [tuple(m.split("/")) for m in os.environ["MATCHUPS"].split(",")]
+        bots = list(dict.fromkeys(x for m in matchups for x in m))
+    else:
+        matchups = list(combinations(bots, 2))
+    jobs = [(a, b, k, rollouts) for a, b in matchups for k in range(pairs)]
     if os.environ.get("FOCUS"):
         jobs = [j for j in jobs if j[0].startswith(os.environ["FOCUS"]) or j[1].startswith(os.environ["FOCUS"])]
     if os.environ.get("VS"):

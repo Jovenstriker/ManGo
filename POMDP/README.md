@@ -950,6 +950,90 @@ Bot against bot, the planner with holds scored 0.522 ± 0.023 against the same p
 (150 pairs of listed teams × 2 sides, 12 rollouts): about even, within one standard error. A hold
 banks a few energy for the next matchup, which decides a game only now and then.
 
+## A tournament, and a bot that searches your decisions instead of guessing them
+
+**Method.** A round robin: every bot against every other on the same random pairs of PvPoke's
+listed teams, each pair played from both sides (so neither bot gets the better team or seat), all
+at 12 rollouts per decision, then the best checked on fresh team pairs and against two held-out
+opponents that none of them was built around: `learned-player`, which plays every decision as the
+model learned from your recorded opponents samples it (situational, like a person), and
+`style-per-decision`, which draws one of the four styles fresh for every decision, so no type holds
+for the battle. The fixed styles were dropped from the field: they are exactly the opponents the
+style-belief bots assume, so scores against them flatter those bots.
+
+**The planners against each other** (100 pairs × 2 sides per matchup; average over the six others):
+
+| Bot | Average | Weakest matchup |
+|---|---|---|
+| `pomcp-list-mixed` | 0.554 ± 0.014 | 0.48 |
+| `planner` (no team list) | 0.537 ± 0.013 | 0.47 |
+| `planner-list` | 0.535 ± 0.013 | 0.47 |
+| `planner-list-mixed` | 0.534 ± 0.013 | 0.49 |
+| `planner-list` before farming down and holding | 0.476 ± 0.014 | 0.42 |
+| `planner-list-mirror` | 0.452 ± 0.013 | 0.42 |
+| `equilibrium-list` | 0.412 ± 0.013 | 0.34 |
+
+Knowing PvPoke's list barely mattered even though every team came from it, farming down and
+holding knockouts were worth about 6 points, and the bots that make no type assumption came last.
+Every bot beat both held-out opponents 0.69–0.98, so those mainly measure how well a bot punishes
+weak play.
+
+**Why the style bots still play well.** Most of their strength is the search, energy counting,
+timing, catching, farming and holding, not their model of you; four styles with 10% randomness each
+spread their guess of your reply widely; and they keep their default unless the rollouts clearly
+favor another move. Where the type does bite is baits: in their rollouts only the shielder and
+casual styles ever fall for one, so a belief leaning that way makes even an unbelievable bait (a
+16-damage Bone Club with Shadow Bone out of reach) look worth throwing.
+
+**The mirror bot's problem was certainty, not its idea.** It assumes you play like its default, but
+exactly: one predicted reply (it was sure you'd catch Ninetales's Weather Ball with Cramorant, so it
+threw Energy Ball into your Melmetal). With 20% of its predicted replies random (`mirror_eps`), on
+the same pairs: 0.452 → 0.535 ± 0.017 against the six (+0.083 ± 0.022 paired), and 0.90 → 0.98 and
+0.83 → 0.93 against the held-out opponents, level with the style bots. That is
+`planner-list-mirror-20`.
+
+**Quantal response didn't rescue the equilibrium bot.** `quantal-list` solves each turn as a game
+in which you pick each option with probability ∝ exp(λ × its value to you) (`solve_logit`), not
+always your best. Against the 20% mirror, `planner-list`, `pomcp-list-mixed` and `equilibrium-list`
+it averaged 0.38 (λ 3), 0.35 (λ 10) and 0.33 (λ 30). Treating your reply as random (λ 0), anchoring
+on its default, matching the mirror's rollout randomness and adding the exact endgame moved it by
+at most 5 points; removing its rollout randomness cost 9; and at 48 rollouts for everyone it was no
+closer (0.40 and 0.45 against the mirror and `planner-list`). Solving one turn and scripting the rest
+is the weakness, not noise and not the model of you.
+
+**A tree over your decisions too** (`pomcp.POMCPBoth`). POMCP's tree covers the bot's own later
+decisions; its opponent came from the style model. Here a second tree covers yours: your
+charged-move decisions in its simulations (fast move or throw, which move, shield or not, without
+knowing which move is coming) come from the search, choosing what's worst for the bot, so it works
+out your best replies along with its own. Each tree is keyed by its own side's view, so no choice
+depends on one made the same turn. The rest of your play is the 20% mirror's default, and its own
+shields are blind too (each simulation draws the move you threw from what your counted energy
+allowed). `pomcp-list-both-all` also searches your switches, waits to catch a throw, and picks.
+
+| Bot | vs 20% mirror | vs `planner-list` | vs `pomcp-list-mixed` | Average | vs `learned-player` | vs `style-per-decision` |
+|---|---|---|---|---|---|---|
+| `pomcp-list-both`, first 60 pairs | 0.575 | 0.558 | 0.583 | 0.572 ± 0.026 | | |
+| `pomcp-list-both`, 100 fresh pairs | 0.550 | 0.535 | 0.545 | 0.543 ± 0.019 | 0.953 | 0.943 |
+| `pomcp-list-both-all`, first 60 pairs | 0.600 | 0.600 | 0.542 | 0.581 ± 0.029 | | |
+| `pomcp-list-both-all`, 100 fresh pairs | 0.510 | 0.595 | 0.565 | 0.557 ± 0.018 | 0.915 | 0.877 |
+
+Both beat all three of the strongest bots on fresh pairs, by more than two standard errors on
+average, with no model of how you play. `pomcp-list-both` punishes weak play as well as the others;
+searching your switches too (`-all`) makes it a little better head to head but worse against weak
+opponents, as if it expects better switching than they manage.
+
+**Other fixes along the way.**
+- *Baits only toward a move worth shielding.* The default play baited whenever its bigger move was
+  affordable; now only when that move is a knockout or 40% of your HP, and a Pokémon your next fast
+  move knocks out throws its hardest hit.
+- *CMP ties on screen.* A charged move thrown the same turn as the other side's records who went
+  first and why (higher attack, or a coin flip), and which move never went off; the arena's shield
+  sentence says who won CMP and, with ManGo info, whether your queued move knocks them out if you
+  survive theirs.
+- *CMP ties in the bots' shields.* Their shield rollouts dropped their own move queued behind a CMP
+  tie they lost, so shielding a lethal hit never looked like it saved a knockout. `take_throw` plays
+  the rest of the turn with it.
+
 ## Playing against the planner
 
 `python3 -m experiments.play` is a 3v3 battle in the terminal: you play one side, and the

@@ -822,6 +822,7 @@ class FormTests(unittest.TestCase):
 
             def shield(self, view, move):
                 self.ties.append(view._b.tie)
+                self.queued = view.queued_after
                 return False
 
         b = Battle([[mon("medicham")], [mon("swampert")]], seed=0)
@@ -832,7 +833,21 @@ class FormTests(unittest.TestCase):
         ((first, _), (second, move)) = medicham.ties[0]["order"]
         self.assertEqual((first, second, medicham.ties[0]["by"]), (1, 0, "attack"))
         self.assertEqual(move, b.sides[0].mon.charged[0].id)
+        self.assertEqual(medicham.queued, 0)   # its own move, coming right after
         self.assertIsNone(b.tie)   # only while the turn's charged moves land
+
+    def test_shielding_in_a_cmp_tie_you_lost_saves_your_knockout(self):
+        # Their Swampert won CMP; its move would knock your Medicham out, and your Medicham's queued
+        # move knocks Swampert out. The bots weigh a shield by playing the turn out: with it, your move
+        # lands right after theirs, as in the engine.
+        from mango_pomdp.planner import take_throw
+        for shield in (False, True):
+            b = Battle([[mon("medicham")], [mon("swampert")]], seed=0)
+            med, swa = b.sides[0].mon, b.sides[1].mon
+            med.energy, swa.energy, swa.hp = 100, 100, 5
+            med.hp = damage(swa.charged[0], swa.species, med.species)   # theirs would knock you out
+            take_throw(b, 0, swa.charged[0], shield, [Scripted(), Scripted()], mine=0)
+            self.assertEqual(b.winner, 0 if shield else 1)
 
     def test_the_baiter_baits_only_toward_a_move_worth_shielding(self):
         # Your last game: Stunfisk's Discharge does 15 to your Hippowdon, Mud Bomb 45 of its 142 HP.
@@ -1285,9 +1300,15 @@ class ArenaTests(unittest.TestCase):
         theirs = g.battle.sides[1].mon.charged[0]
         g.battle.tie = {"order": [(1, theirs.id), (0, yours.id)], "by": "attack"}
         p = g._shield_prompt(g.battle.view(0))
-        self.assertIn("theirs goes first (higher attack)", p["cmp"])
-        self.assertIn(f"Your {yours.name} comes right after", p["cmp"])
-        self.assertNotIn(theirs.name, p["cmp"])   # never which move theirs is
+        self.assertEqual({k: p["cmp"][k] for k in ("first", "why", "yours")},
+                         {"first": "them", "why": "higher attack", "yours": yours.name})
+        self.assertNotIn(theirs.name, str(p["cmp"]))   # never which move theirs is
+        hit = damage(yours, g.battle.sides[0].mon.species, g.battle.sides[1].mon.species)
+        self.assertEqual(p["cmp"]["damage"], hit)   # what yours would do, if you survive theirs
+        g.battle.sides[1].mon.hp = hit
+        self.assertTrue(g._shield_prompt(g.battle.view(0))["cmp"]["ko"])
+        g.battle.tie = {"order": [(0, yours.id), (1, theirs.id)], "by": "coin flip"}
+        self.assertEqual(g._shield_prompt(g.battle.view(0))["cmp"]["first"], "you")
         g.battle.tie = None
         self.assertNotIn("cmp", g._shield_prompt(g.battle.view(0)))
 

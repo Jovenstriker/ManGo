@@ -142,6 +142,19 @@ class _Farmer:
         return self.base.replace(view)
 
 
+def take_throw(b: Battle, side: int, move: Move, shield: bool, ctrls, mine: int | None = None) -> None:
+    """The rest of a turn from a shield decision: their `move` lands on `side`, shielded or not; then,
+    in a CMP tie they won, side's own charged move (`mine`, an index) right after, if both Pokémon are
+    still up (so shielding a hit that would knock you out also saves your knockout); then faints and
+    the end of the turn."""
+    foe = 1 - side
+    b.land_charged(foe, move, ctrls, shield=shield)
+    if mine is not None and b.sides[side].mon.hp > 0 and b.sides[foe].mon.hp > 0:
+        b.land_charged(side, b.sides[side].mon.charged[mine], ctrls)
+    b.handle_faints(ctrls)
+    b.end_turn(True)
+
+
 def first_throw(b: Battle, s: int) -> int | None:
     """The first turn side s could start a charged move: free, with the energy for its cheapest one.
     Reads s's real energy, so in a rollout that's the counted energy. None with no charged moves."""
@@ -567,12 +580,10 @@ class Planner:
             dp = self.endgame.player(view, self.belief, incoming=move)
             if dp is not None:
                 return dp.shield(view, move)
-        foe = 1 - view.side
+        mine = view.queued_after   # your own charged move this turn, when theirs won CMP
 
         def apply(b: Battle, choice: bool, ctrls) -> None:
-            b.land_charged(foe, move, ctrls, shield=choice)
-            b.handle_faints(ctrls)
-            b.end_turn(True)
+            take_throw(b, view.side, move, choice, ctrls, mine)
 
         default = int(self.default.shield(view, move))
         return self._best(view, [False, True], apply, default, incoming=move)

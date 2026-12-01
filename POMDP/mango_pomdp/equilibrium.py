@@ -29,7 +29,7 @@ import math
 from .battle import CHARGED, FAST, SWITCH, WAIT, View
 from .gamedata import damage
 from .opponent_model import cheap_big
-from .planner import Planner, _Catcher, _Farmer, _First, _Holder
+from .planner import Planner, _Catcher, _Farmer, _First, _Holder, take_throw
 from .policies import Heuristic, Timed
 
 
@@ -339,9 +339,7 @@ class Equilibrium(Planner):
                 for i, shield in enumerate((False, True)):
                     b = root.clone(seed)
                     ctrls = self._controllers(b, seed)
-                    b.land_charged(foe, m, ctrls, shield=shield)
-                    b.handle_faints(ctrls)
-                    b.end_turn(True)
+                    take_throw(b, self.side, m, shield, ctrls, view.queued_after)
                     b.play(ctrls)
                     sums[i][j] += self._value(b)
                 counts[j] += 1

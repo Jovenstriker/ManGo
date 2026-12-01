@@ -41,7 +41,6 @@ table.record td.num, table.record th.num { text-align: right; font-variant-numer
 table.record tr.rgroup td { font-weight: 800; padding-top: 14px; border-bottom: 0; }
 table.record tr.rall td { font-weight: 700; }
 table.record tr.rnone td { color: var(--muted); }
-#box p.cmp { font-weight: 700; border-left: 4px solid var(--them); padding: 6px 10px; background: var(--chip, rgba(127,127,127,.12)); border-radius: 6px; }
 .help { color: var(--muted); font-size: 12px; margin-top: 14px; }
 
 /* Battle --------------------------------------------------------------------------------- */
@@ -863,10 +862,18 @@ function showPrompt(p) {
     if (p.kind === "shield") {
       // Like the game: which move it is shows only after you decide.
       b.append(el("h2", null, "Attack incoming!"));
-      if (p.cmp) b.append(el("p", "cmp", p.cmp));   // a CMP tie: who goes first, which the banner behind can't show
-      const line = el("p");
-      line.innerHTML = `Their ${p.attacker} is throwing a charged move at your ${S.me.mons[S.me.active].name} ` +
-        `(<b>${p.hp}</b> HP). Shield it?`;
+      // In a CMP tie (you both threw this turn) the same sentence says who threw first, as you'd know in the game.
+      const line = el("p"), me = S.me.mons[S.me.active].name, at = `your ${me} (<b>${p.hp}</b> HP)`;
+      if (p.cmp && p.cmp.first === "them")
+        line.innerHTML = `You both threw at once and their ${p.attacker} won CMP (${p.cmp.why}), so it goes first: ` +
+          `a charged move at ${at}. Your ${p.cmp.yours} comes right after if ${me} survives` +
+          (p.cmp.ko ? `, and <b>it knocks out their ${p.attacker}</b>` : p.cmp.damage ? ` (${p.cmp.damage} damage)` : "") +
+          `. Shield it?`;
+      else if (p.cmp)
+        line.innerHTML = `You both threw at once and you won CMP (${p.cmp.why}): your ${p.cmp.yours} went first. ` +
+          `Now their ${p.attacker} is throwing a charged move at ${at}. Shield it?`;
+      else
+        line.innerHTML = `Their ${p.attacker} is throwing a charged move at ${at}. Shield it?`;
       b.append(line);
       if (p.could_be && p.could_be.length) {
         const list = el("div", "could");

@@ -566,12 +566,12 @@ class Game:
         if tie:   # you both threw this turn: who won CMP (never which move theirs is)
             (first, m1), (_, m2) = tie["order"]
             why = "higher attack" if tie["by"] == "attack" else "a coin flip, equal attack"
-            yours = self.gd.moves[m1 if first == 0 else m2].name
-            if first == 1:
-                prompt["cmp"] = (f"CMP: you both threw at once, and theirs goes first ({why}). Your {yours} "
-                                 f"comes right after, if your {mon.species.name} is still standing.")
-            else:
-                prompt["cmp"] = f"CMP: you both threw at once. Your {yours} went first ({why}); this is theirs."
+            prompt["cmp"] = {"first": "them" if first == 1 else "you", "why": why,
+                             "yours": self.gd.moves[m1 if first == 0 else m2].name}
+            i = view.queued_after
+            if i is not None and self.info:   # yours comes next if you survive: what it would do
+                hit = damage(mon.charged[i], mon.species, foe, mon.atk_stage, view.foe_stages[1])
+                prompt["cmp"].update({"damage": hit, "ko": hit >= view.foe_hp})
         if self.info:
             prompt["could_be"] = []
             for m in could:

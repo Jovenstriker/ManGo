@@ -553,6 +553,17 @@ class View:
         return self._b.sides[1 - self.side].entered
 
     @property
+    def queued_after(self) -> int | None:
+        """In a CMP tie they won (you both threw this turn and theirs goes first): the index of your
+        own charged move, which lands right after theirs if your Pokémon survives it. Else None."""
+        tie = self._b.tie
+        if not tie or tie["order"][0][0] == self.side:
+            return None
+        mon = self.mon
+        mine = next(m for s, m in tie["order"] if s == self.side)
+        return next((i for i, c in enumerate(mon.charged) if mon.base_move(c).id == mine), None)
+
+    @property
     def foe_timer(self) -> tuple[int, int]:
         """(turns until they can act, turns until their fast move lands or −1), as of the start of this
         turn: you see their fast move animation start, but not a choice they make this same turn."""

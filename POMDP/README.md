@@ -1138,8 +1138,68 @@ the move, and it beats both blind bots:
 - `pomcp-list-both`, 0.610 ± 0.036;
 - `pomcp-list-one-blind`, 0.580 ± 0.034.
 
-Every comparison between the two-tree bot and the older bots gave the older ones that edge. So do
-your arena games against them.
+Every comparison between the two-tree bot and the older bots gave the older ones that edge. So did
+your arena games against them, until every bot was made to shield blind (next section).
+
+## Every bot shields blind
+
+A shield is now decided the way you decide it: knowing a charged move is coming, and what the
+thrower could have afforded by its counted energy, never which move it is. The arena's bots version
+is 2, so your record against them started over.
+- **The styles** weigh the hardest hit the thrower could have thrown (`policies.blind_threat`).
+  So a baiter shields a bait when the big move was affordable, and doesn't when it wasn't. Before
+  this, no style ever fell for a bait.
+- **The planners and POMCP bots** search the shield with each rollout drawing the incoming move
+  from what that version of you could afford and would throw. `pomcp-list-both` already did this;
+  now it lives in `Planner.shield`.
+- **The 1v1 endgame solver** shields as if your hardest affordable hit were coming.
+- **The belief** reads your shields against the hardest hit it could have thrown (each charged
+  event carries `worst_damage`).
+- **The arena coach** gives one blind answer.
+
+Two things are still informed:
+- the learned opponent model (`learned-player`) uses features of the actual move, though it was
+  fitted on people's blind decisions;
+- the 1v1 solver models shields as seeing the move, so its throws undervalue baits a little.
+
+**The top bots again, everyone blind.** These are the same 100 team pairs and seeds as the last
+section (from 50000), at 12 rollouts. `experiments.blind_report` reports them. `pomcp-list-mirror-20`
+is left out: shielding blind, it is the same bot as `pomcp-list-one-blind`.
+
+| Row bot | both | both-all | one-blind | mirror-20 | list | pomcp-mixed | Average |
+|---|---|---|---|---|---|---|---|
+| `pomcp-list-both-all` | 0.585 | — | 0.573 | 0.603 | 0.620 | 0.637 | **0.604 ± 0.014** |
+| `pomcp-list-both` | — | 0.415 | 0.573 | 0.557 | 0.600 | 0.557 | 0.540 ± 0.014 |
+| `pomcp-list-one-blind` | 0.427 | 0.427 | — | 0.532 | 0.598 | 0.522 | 0.501 ± 0.015 |
+| `pomcp-list-mixed` | 0.443 | 0.362 | 0.477 | 0.540 | 0.515 | — | 0.467 ± 0.015 |
+| `planner-list-mirror-20` | 0.443 | 0.398 | 0.468 | — | 0.535 | 0.460 | 0.461 ± 0.015 |
+| `planner-list` | 0.400 | 0.380 | 0.403 | 0.465 | — | 0.485 | 0.427 ± 0.014 |
+
+Each cell is ± about 0.03. Against the held-out opponents (`style-per-decision` shields blind now):
+
+| Bot | vs `learned-player` | vs `style-per-decision` |
+|---|---|---|
+| `pomcp-list-both` | 0.968 | 0.915 |
+| `pomcp-list-both-all` | 0.960 | 0.850 |
+| `pomcp-list-one-blind` | 0.953 | 0.900 |
+| `planner-list-mirror-20` | 0.960 | 0.905 |
+
+What changed, on the same pairs:
+- **The older bots lost what knowing the move gave them.** `pomcp-list-both` went from 0.523 to
+  0.572 against the three of them (+0.048 ± 0.025). Its gains were against the mirror (+0.077 ±
+  0.038) and `planner-list` (+0.085 ± 0.043), not `pomcp-list-mixed` (−0.018). The bot without the
+  second tree barely moved (+0.002 ± 0.027).
+- **The second tree: the evidence is mixed.** Head to head, `pomcp-list-both` now beats the same bot
+  without it, 0.573 ± 0.031; it was 0.485 when the styles in both bots' simulations shielded
+  knowing the move. Against the four other bots, the tree adds +0.013 ± 0.023 on average, which is
+  no clear effect.
+- **`pomcp-list-both-all` is the strongest bot,** by a clear margin: 0.604 ± 0.014 on average, and
+  it beats every other bot head to head (0.573 to 0.637). Its tree over your play covers your
+  switches too, the free ones in the pause included. It is still the weakest of the four against
+  `style-per-decision` (0.850), the opponent that switches and shields least like a planner.
+
+The thinking times in this run doubled for every bot alike, because the Mac was short on memory for
+part of it. So they aren't comparable with the last section's seconds.
 
 ## Playing against the planner
 

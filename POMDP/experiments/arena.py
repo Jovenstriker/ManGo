@@ -562,6 +562,16 @@ class Game:
         mon, foe = view.mon, view.foe_species
         could = self._could_be(view)
         prompt = {"kind": "shield", "attacker": foe.name, "hp": mon.hp, "shields": view.me.shields}
+        tie = getattr(self.battle, "tie", None)
+        if tie:   # you both threw this turn: who won CMP (never which move theirs is)
+            (first, m1), (_, m2) = tie["order"]
+            why = "higher attack" if tie["by"] == "attack" else "a coin flip, equal attack"
+            yours = self.gd.moves[m1 if first == 0 else m2].name
+            if first == 1:
+                prompt["cmp"] = (f"CMP: you both threw at once, and theirs goes first ({why}). Your {yours} "
+                                 f"comes right after, if your {mon.species.name} is still standing.")
+            else:
+                prompt["cmp"] = f"CMP: you both threw at once. Your {yours} went first ({why}); this is theirs."
         if self.info:
             prompt["could_be"] = []
             for m in could:

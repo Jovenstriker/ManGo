@@ -41,6 +41,7 @@ table.record td.num, table.record th.num { text-align: right; font-variant-numer
 table.record tr.rgroup td { font-weight: 800; padding-top: 14px; border-bottom: 0; }
 table.record tr.rall td { font-weight: 700; }
 table.record tr.rnone td { color: var(--muted); }
+#box p.cmp { font-weight: 700; border-left: 4px solid var(--them); padding: 6px 10px; background: var(--chip, rgba(127,127,127,.12)); border-radius: 6px; }
 .help { color: var(--muted); font-size: 12px; margin-top: 14px; }
 
 /* Battle --------------------------------------------------------------------------------- */
@@ -862,6 +863,7 @@ function showPrompt(p) {
     if (p.kind === "shield") {
       // Like the game: which move it is shows only after you decide.
       b.append(el("h2", null, "Attack incoming!"));
+      if (p.cmp) b.append(el("p", "cmp", p.cmp));   // a CMP tie: who goes first, which the banner behind can't show
       const line = el("p");
       line.innerHTML = `Their ${p.attacker} is throwing a charged move at your ${S.me.mons[S.me.active].name} ` +
         `(<b>${p.hp}</b> HP). Shield it?`;

@@ -814,6 +814,26 @@ class FormTests(unittest.TestCase):
         b.step([Scripted([CHARGED(0)]), Scripted()])
         self.assertNotIn("cmp", next(e for e in b.log if e.kind == "charged").info)   # no tie, nothing to say
 
+    def test_a_shield_decision_in_a_cmp_tie_knows_who_went_first(self):
+        class Asks(Scripted):   # throws, and notes the battle's tie when asked to shield
+            def __init__(self, actions):
+                super().__init__(actions)
+                self.ties = []
+
+            def shield(self, view, move):
+                self.ties.append(view._b.tie)
+                return False
+
+        b = Battle([[mon("medicham")], [mon("swampert")]], seed=0)
+        for side in b.sides:
+            side.mon.energy = 100
+        medicham = Asks([CHARGED(0)])
+        b.step([medicham, Scripted([CHARGED(0)])])   # Swampert has more attack: it goes first
+        ((first, _), (second, move)) = medicham.ties[0]["order"]
+        self.assertEqual((first, second, medicham.ties[0]["by"]), (1, 0, "attack"))
+        self.assertEqual(move, b.sides[0].mon.charged[0].id)
+        self.assertIsNone(b.tie)   # only while the turn's charged moves land
+
     def test_the_baiter_baits_only_toward_a_move_worth_shielding(self):
         # Your last game: Stunfisk's Discharge does 15 to your Hippowdon, Mud Bomb 45 of its 142 HP.
         # Mud Bomb isn't worth a shield, so there's nothing to bait toward: throw Mud Bomb.
@@ -1257,6 +1277,19 @@ class ArenaTests(unittest.TestCase):
         text = g._line(e)["text"]
         self.assertTrue(text.startswith("CMP: both threw at once and their Medicham went first (higher attack)"))
         self.assertIn("Your Swampert's Hydro Cannon never went off", text)
+
+    def test_the_shield_prompt_says_who_won_a_cmp_tie(self):
+        g = self.game()
+        g.battle = Battle([build_team(mega, g.ours), build_team(mega, list(mega.teams[g.theirs].spec))], seed=1)
+        yours = g.battle.sides[0].mon.charged[0]
+        theirs = g.battle.sides[1].mon.charged[0]
+        g.battle.tie = {"order": [(1, theirs.id), (0, yours.id)], "by": "attack"}
+        p = g._shield_prompt(g.battle.view(0))
+        self.assertIn("theirs goes first (higher attack)", p["cmp"])
+        self.assertIn(f"Your {yours.name} comes right after", p["cmp"])
+        self.assertNotIn(theirs.name, p["cmp"])   # never which move theirs is
+        g.battle.tie = None
+        self.assertNotIn("cmp", g._shield_prompt(g.battle.view(0)))
 
     def test_your_record_is_kept_for_each_bot_and_starts_over_with_new_bots(self):
         import json

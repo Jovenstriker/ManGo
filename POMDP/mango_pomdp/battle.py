@@ -193,13 +193,16 @@ class Controller(Protocol):
 
 
 class Battle:
-    __slots__ = ("sides", "turn", "clock", "done", "winner", "rng", "seen", "log", "last_charged")
+    __slots__ = ("sides", "turn", "clock", "done", "winner", "rng", "seen", "log", "last_charged", "tie")
 
     def __init__(self, teams: list[list[Mon]], seed: int | None = None, shields: int = SHIELDS, log: bool = True):
         self.sides = [Side(teams[0], shields), Side(teams[1], shields)]
         self.turn = 0
         self.clock = 0
         self.last_charged = -10   # turn the last charged move landed (either side)
+        # While both sides' charged moves of one turn land: their order, [(side, move id), ...], and how
+        # it was settled ("attack" or "coin flip"), so a shield prompt can say who won CMP. Else None.
+        self.tie: dict | None = None
         self.done = False
         self.winner: int | None = None   # 0, 1, or -1 for a tie
         self.rng = random.Random(seed)
@@ -217,6 +220,7 @@ class Battle:
         b.sides = [self.sides[0].clone(), self.sides[1].clone()]
         b.turn, b.clock, b.done, b.winner = self.turn, self.clock, self.done, self.winner
         b.last_charged = self.last_charged
+        b.tie = None
         b.rng = random.Random(seed)
         b.seen = [{k: {"fast": v["fast"], "charged": set(v["charged"])} for k, v in d.items()} for d in self.seen]
         b.log = None
@@ -229,6 +233,7 @@ class Battle:
         b.sides = sides
         b.turn, b.clock, b.done, b.winner = turn, clock, False, None
         b.last_charged = last_charged
+        b.tie = None
         b.rng = random.Random(seed)
         b.seen = seen
         b.log = None
@@ -290,6 +295,8 @@ class Battle:
             cmp = "coin flip" if a1 == a0 else "attack"
             if a1 > a0 or (a1 == a0 and self.rng.random() < 0.5):
                 queued.reverse()
+            self.tie = {"order": [(s, self.sides[s].mon.base_move(self.sides[s].mon.charged[i]).id) for s, i in queued],
+                        "by": cmp}
         charged_used = False
         landed = []
         for k, (s, i) in enumerate(queued):
@@ -304,6 +311,7 @@ class Battle:
                 e = next(e for e in self.log[start:] if e.kind == "charged")
                 e.info.update({"cmp": "first" if k == 0 else "second", "cmp_by": cmp})
                 landed.append((k, e))
+        self.tie = None
         if cmp and len(landed) == 1 and landed[0][0] == 0:
             s2, i2 = queued[1]   # the second never went off: the first knocked its Pokémon out
             mon2 = self.sides[s2].mon

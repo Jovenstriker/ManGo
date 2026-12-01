@@ -528,6 +528,21 @@ class PlannerTests(unittest.TestCase):
         bot.belief.counter.energy[b.sides[1].mon.species.id] = 100
         self.assertIn(bot.shield(b.view(0), b.sides[1].mon.charged[0]), (True, False))
 
+    def test_the_equilibrium_bot_can_play_its_own_side_exactly_in_play_outs(self):
+        from mango_pomdp.equilibrium import Equilibrium
+        b = Battle([[mon("medicham"), mon("registeel")], [mon("azumarill"), mon("swampert")]], seed=0)
+        bot = Equilibrium(gd, prior, rollouts=2, seed=1, play_eps=0.2, play_eps_self=0.0)
+        bot.start(0)
+        mine, theirs = bot._controllers(b, 5)
+
+        def eps(policy):   # down through the wrappers to the heuristic
+            while not hasattr(policy, "eps"):
+                policy = policy.base
+            return policy.eps
+
+        self.assertEqual((eps(mine), eps(theirs)), (0.0, 0.2))
+        self.assertEqual(Equilibrium(gd, prior, play_eps=0.3).play_eps_self, 0.3)   # by default, the same
+
     def test_the_endgame_plays_the_exact_1v1_solution(self):
         from mango_pomdp.duel import DuelPlayer
         from mango_pomdp.planner import Planner

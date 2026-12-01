@@ -184,17 +184,20 @@ class Equilibrium(Planner):
 
     def __init__(self, gd, prior, rollouts: int = 12, seed: int | None = None, name: str = "equilibrium",
                  play_eps: float = 0.1, anchor: float | None = None, informed_shield: bool = False,
-                 lam: float | None = None, lam_self: float = 30.0, **kw):
+                 lam: float | None = None, lam_self: float = 30.0, play_eps_self: float | None = None, **kw):
         """`play_eps`: how often the play-outs choose at random, for both sides. `anchor`: keep the
         default policy's action unless the equilibrium beats it by that many standard errors.
         `informed_shield` (a diagnostic, not fair play): shield knowing which move is coming.
         `lam`: how sharp it takes you to be. None: you always play your best (the minimax game). A
         number: quantal response, where you pick each option with probability proportional to
         exp(lam × its value to you), judged in the situation at hand, so a better option is likelier
-        and a close call is close to a coin flip (solve_logit). `lam_self` is its own sharpness there."""
+        and a close call is close to a coin flip (solve_logit). `lam_self` is its own sharpness there.
+        `play_eps_self`: how often its own side in the play-outs chooses at random, if not play_eps.
+        `endgame=True` (a Planner option) plays one Pokémon each by the exact 1v1 solution, here too."""
         super().__init__(gd, prior, rollouts=rollouts, styles=("none",), seed=seed, name=name, **kw)
         self.play_eps, self.anchor, self.informed_shield = play_eps, anchor, informed_shield
         self.lam, self.lam_self = lam, lam_self
+        self.play_eps_self = play_eps if play_eps_self is None else play_eps_self
 
     def _solve(self, M):
         return solve_game(M) if self.lam is None else solve_logit(M, self.lam_self, self.lam)
@@ -204,7 +207,7 @@ class Equilibrium(Planner):
 
     def _controllers(self, b, seed: int, mine_first=None, theirs_first=None):
         me, foe = self.side, 1 - self.side
-        mine, theirs = default_policy(b, me, seed, self.play_eps), default_policy(b, foe, seed + 1, self.play_eps)
+        mine, theirs = default_policy(b, me, seed, self.play_eps_self), default_policy(b, foe, seed + 1, self.play_eps)
         if mine_first is not None:
             mine = _First(mine_first, mine)
         if theirs_first is not None:
@@ -283,6 +286,10 @@ class Equilibrium(Planner):
 
     def act(self, view: View):
         self.belief.see(view)
+        if self.endgame and not self.oracle:
+            dp = self.endgame.player(view, self.belief)
+            if dp is not None:
+                return dp.act(view)
         if self.holds(view):
             return FAST   # holding the knockout is never worse: they can't throw first or get away
         rows = self._my_options(view)
@@ -310,6 +317,10 @@ class Equilibrium(Planner):
         if view.me.shields == 0 or view.mon.form == "disguised":
             return False
         self.belief.see(view)
+        if self.endgame and not self.oracle:
+            dp = self.endgame.player(view, self.belief, incoming=move)
+            if dp is not None:
+                return dp.shield(view, move)
         sid, foe = view.foe_species.id, 1 - self.side
         energy = self.belief.counter.energy.get(sid, 0)
         sums, counts = [[0.0, 0.0], [0.0, 0.0]], [0, 0]

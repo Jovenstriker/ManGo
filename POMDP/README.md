@@ -1022,6 +1022,10 @@ average, with no model of how you play. `pomcp-list-both` punishes weak play as 
 searching your switches too (`-all`) makes it a little better head to head but worse against weak
 opponents, as if it expects better switching than they manage.
 
+*A later check (see "Is it the thinking time, or the second tree?") found that the second tree
+isn't what wins: the same bot without it does as well. It also found that the older bots decide
+shields knowing which move is coming, which these comparisons didn't allow for.*
+
 **Other fixes along the way.**
 - *Baits only toward a move worth shielding.* The default play baited whenever its bigger move was
   affordable; now only when that move is a knockout or 40% of your HP, and a Pokémon your next fast
@@ -1090,6 +1094,52 @@ Two arena fixes alongside it:
 - When you win a CMP tie, the shield sentence says what your move did ("your Dive went first and
   they shielded it", or the damage).
 - A faint line names what knocked it out.
+
+## Is it the thinking time, or the second tree?
+
+These runs use 100 more fresh team pairs (from 50000), unused before, at 12 rollouts unless a name
+ends in `#N` (N rollouts). They're `experiments.round_robin` with `MATCHUPS`, reported by
+`experiments.compute_tree_report`; the timing pass used 8 other pairs (from 40000).
+
+**Thinking time.** Every game records each bot's time spent deciding. At 12 rollouts, the POMCP bots
+take 3.3 to 3.5 s a game, `planner-list-mirror-20` 3.2 s and `planner-list` 2.6 s. So at equal
+rollouts the two-tree bots don't think longer. Given about twice its thinking time (measured at
+1.98 to 2.10 times `pomcp-list-both`'s), here is how each baseline does against the two-tree bots:
+
+| Row bot (12 rollouts) | vs mirror-20 `#26` | vs `planner-list#31` | vs `pomcp-list-mixed#25` | Average |
+|---|---|---|---|---|
+| `pomcp-list-both` | 0.495 | 0.568 | 0.458 | 0.507 ± 0.019 |
+| `pomcp-list-both-all` | 0.517 | 0.562 | 0.557 | 0.546 ± 0.022 |
+
+Each cell is ± about 0.03. On the same pairs at equal rollouts, `pomcp-list-both` scored 0.480,
+0.515 and 0.575 (average 0.523 ± 0.018). Twice the time helped `pomcp-list-mixed` against it
+(+0.117 ± 0.048), but not the two planners (−0.015 and −0.052): +0.017 ± 0.026 on average. On these
+pairs its edge over the 20% mirror at equal compute is gone (0.480 ± 0.028, where the 30000 pairs
+gave 0.550 under the old rule and 0.520 under the new).
+
+**The second tree.** `pomcp-list-one-blind` is `pomcp-list-both` without the tree over your
+decisions, with everything else the same, its blind shields included.
+- Head to head, `pomcp-list-both` scores 0.485 ± 0.032 against it.
+- Against the three baselines, it does no better with the tree than without, on the same pairs:
+  +0.003 against the mirror, −0.092 ± 0.044 against `planner-list`, +0.015 against
+  `pomcp-list-mixed`; −0.025 ± 0.024 on average.
+
+At 12 rollouts the second tree adds nothing measurable. What the two-tree bot has over the older
+bots comes from the rest of it: POMCP's tree over its own decisions, and a model of you with no
+type (its own default play, random a fifth of the time). Whether the second tree pays with a bigger
+search is untested.
+
+**Shields: the older bots know which move is coming.** The rollout planner and the POMCP bots built
+on it decide a shield knowing which move it is: `planner-list`, `planner-list-mirror-20`,
+`pomcp-list-mixed` and the rest. So do the heuristic styles and both held-out opponents. You don't,
+and neither do `pomcp-list-both`, its controls, or `equilibrium-list`. That is worth a lot.
+`pomcp-list-mirror-20` is a one-tree bot like `pomcp-list-one-blind`, except that it shields knowing
+the move, and it beats both blind bots:
+- `pomcp-list-both`, 0.610 ± 0.036;
+- `pomcp-list-one-blind`, 0.580 ± 0.034.
+
+Every comparison between the two-tree bot and the older bots gave the older ones that edge. So do
+your arena games against them.
 
 ## Playing against the planner
 
@@ -1218,7 +1268,10 @@ section's `--arena`.
                                opponent_model.py (fit and check the opponent model, local),
                                top_players.py (top players' regret next to yours; your opponent model on them;
                                planners compared against real results, local),
-                               head_to_head.py (one player against another on listed Mega Great League teams)
+                               head_to_head.py (one player against another on listed Mega Great League teams),
+                               round_robin.py, held_out.py (bots compared on shared team pairs, with
+                               thinking time), round_robin_report.py, free_switch_report.py and
+                               compute_tree_report.py (their reports; results in data/local/results/)
     tests/                     simulator, solver, prior, belief and planner checks
 
 ## Simplifications and next steps

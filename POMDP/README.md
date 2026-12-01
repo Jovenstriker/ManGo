@@ -1060,6 +1060,32 @@ Decision regret on your recordings treats a recorded "(0 turns)" switch as a fre
 Results earlier in this README were run under the old rule. The arena's rules version is 4, so
 its saved battles and record from earlier rules were cleared.
 
+**The top bots again, under the new rule.** This is a round robin of the five strongest bots on
+the same 100 fresh team pairs and seeds as before (each pair from both sides, 12 rollouts). Row
+bot's score against the column bot:
+
+| | both | both-all | mirror-20 | list | pomcp-mixed | average |
+|---|---|---|---|---|---|---|
+| `pomcp-list-both-all` | 0.565 | — | 0.527 | 0.580 | 0.603 | **0.569 ± 0.016** |
+| `planner-list-mirror-20` | 0.480 | 0.472 | — | 0.555 | 0.595 | 0.526 ± 0.016 |
+| `pomcp-list-both` | — | 0.435 | 0.520 | 0.573 | 0.575 | 0.526 ± 0.016 |
+| `pomcp-list-mixed` | 0.425 | 0.398 | 0.405 | 0.552 | — | 0.445 ± 0.016 |
+| `planner-list` | 0.427 | 0.420 | 0.445 | — | 0.448 | 0.435 ± 0.015 |
+
+Each cell is ± about 0.03. Against the three earlier bots, on the same pairs, the rule changed
+little:
+- `pomcp-list-both` went from 0.543 to 0.556 (paired change +0.012 ± 0.026);
+- `pomcp-list-both-all` went from 0.557 to 0.570 (+0.013 ± 0.025).
+
+The two had never played each other. `-all`, which also searches your switches (the free ones
+included), beats `pomcp-list-both` 0.565 head to head, about two standard errors. Against the
+held-out opponents, on the same pairs as before:
+- `pomcp-list-both` scores 0.963 against the learned player and 0.925 against a style per decision
+  (it was 0.953 and 0.943);
+- `-all` scores 0.920 and 0.853 (it was 0.915 and 0.877).
+
+So `-all` is the strongest against strong play and the weaker of the two against weak play.
+
 Two arena fixes alongside it:
 - When you win a CMP tie, the shield sentence says what your move did ("your Dive went first and
   they shielded it", or the damage).

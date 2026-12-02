@@ -110,6 +110,26 @@ class BattleTests(unittest.TestCase):
         self.assertEqual(b.winner, 1)
         self.assertEqual(sum(e.kind == "charged" for e in b.log), 1)
 
+    def test_between_equal_hits_the_default_throws_the_cheaper(self):
+        # Altaria's Sky Attack (50 energy, Flying from a Flying type) does what Flamethrower (55)
+        # does to Hippowdon. A hit not worth a shield, with a shield up: every style hits hardest
+        # (the shielder throws its cheapest), and the hardest of two equal hits is the cheaper.
+        alt, hip = mon("altaria", "DRAGON_BREATH", ["FLAMETHROWER", "SKY_ATTACK"]), mon("hippowdon")
+        flame, sky = alt.charged
+        self.assertEqual(damage(flame, alt.species, hip.species, 0, 0), damage(sky, alt.species, hip.species, 0, 0))
+        self.assertGreater(flame.energy, sky.energy)
+        b = Battle([[hip], [alt]], seed=0)
+        alt.energy = 56
+        for style in ("baiter", "nuker", "shielder"):
+            self.assertEqual(Heuristic(style, eps=0.0).act(b.view(1)), CHARGED(1), style)
+        # The searches never consider Flamethrower there at all.
+        from mango_pomdp.policies import undominated
+        legal = b.view(1).legal_actions()
+        self.assertIn(CHARGED(0), legal)
+        self.assertEqual(undominated(b.view(1), legal), [a for a in legal if a != CHARGED(0)])
+        hip.hp = 5   # both knock it out: the cheaper still
+        self.assertNotIn(CHARGED(0), undominated(b.view(1), legal))
+
     def test_cmp_goes_by_attack_before_the_shadow_bonus_and_buffs(self):
         # Cramorant has more Attack than Quagsire. Shadow Quagsire's 1.2x bonus counts for damage, not CMP.
         cram, quag = mon("cramorant"), mon("quagsire_shadow")

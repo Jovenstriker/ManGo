@@ -135,6 +135,13 @@ while you have a shield, it throws its cheaper move if its bigger one is afforda
 energy, you can't tell which is coming), or the cheaper one is a threat on its own (it would knock
 you out, or do 40% of your HP). Otherwise it keeps fast moving toward the bigger one. Until
 2026-11-30 it baited whenever it could, even with a cheap move that barely scratched you.
+Every style's "bigger" or "hardest" move counts damage only up to a knockout, and between two
+equal hits it's the cheaper: Altaria's Sky Attack (50 energy, Flying from a Flying type) does what
+Flamethrower (55) does to Hippowdon, and until 2026-12-02 the baiter threw Flamethrower there,
+the first one listed. The searches leave such a move out of their options altogether
+(`policies.undominated`): a charged move that another does as well for no more energy, when
+neither has a chance to raise or lower a stat (Moonblast's 10% Attack drop can be worth paying
+for) and the thrower has no form ability (Cramorant's Dive catches a Gulp Missile).
 Planner against planner, the rule makes no measurable difference: with credible baits as its own
 policy it scores 0.505 ± 0.029 against the old rule, over 150 pairs of listed Mega Great League
 teams from both sides. That's expected, since in the simulator the defending controller is told

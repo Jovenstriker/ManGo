@@ -55,7 +55,8 @@ import random
 from .battle import FAST, SWITCH, WAIT, Battle, View
 from .belief import Belief, Oracle
 from .gamedata import MAX_ENERGY, GameData, Move, damage
-from .policies import STYLES, Heuristic, ShieldContext, ThrowContext, Timed, preferred_throw, shield_prob
+from .policies import (STYLES, Heuristic, ShieldContext, ThrowContext, Timed, preferred_throw, shield_prob,
+                       undominated)
 from .team_prior import TeamPrior, TeamSpec
 
 SWITCH_AT = ("start", "zero-turn", "catch", "any")
@@ -558,7 +559,7 @@ class Planner:
         if self.holds(view):
             return FAST
         legal = view.legal_actions()
-        cands = [a for a in legal if a[0] == "fast" or a[0] == "charged"]
+        cands = undominated(view, [a for a in legal if a[0] == "fast" or a[0] == "charged"])
         switches = [a for a in legal if a[0] == "switch"]
         if switches and self.key_moment(view):
             cands += switches

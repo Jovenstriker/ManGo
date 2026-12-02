@@ -55,6 +55,7 @@ import math
 from .battle import FAST, WAIT, Battle, View
 from .gamedata import Move
 from .planner import Planner, _Catch, _Farm, _First, next_throw
+from .policies import undominated
 
 
 class _ActionNode:
@@ -147,7 +148,7 @@ class _TreeCtl:
         if view.pause:
             return self._pause(view, default, "pause")
         legal = view.legal_actions()
-        cands = [a for a in legal if a[0] in ("fast", "charged")]
+        cands = undominated(view, [a for a in legal if a[0] in ("fast", "charged")])
         switches = [a for a in legal if a[0] == "switch"]
         moment = max(view.me.entered, view.foe_entered) >= view.turn - 2
         near = bool(switches) and next_throw(self.b, 1 - view.side, self.style) is not None
@@ -199,7 +200,7 @@ class _FoeTreeCtl(_TreeCtl):
         if view.pause:   # your free switch after a charged move: in your tree only with `everything`
             return self._pause(view, default, "foe-pause") if self.everything else default
         legal = view.legal_actions()
-        cands = [a for a in legal if a[0] in ("fast", "charged")]
+        cands = undominated(view, [a for a in legal if a[0] in ("fast", "charged")])
         near = False
         if self.everything:
             switches = [a for a in legal if a[0] == "switch"]

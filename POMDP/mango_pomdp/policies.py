@@ -107,15 +107,21 @@ def preferred_throw(style: str, ctx: ThrowContext) -> int | None:
     if not affordable:
         return None
     dmg = [damage(c, ctx.species, ctx.target, ctx.atk_stage, ctx.target_def_stage) for c in ctx.charged]
+
+    def hardest(options):
+        """The hardest hit, counting no more than it takes to knock them out; between equal hits,
+        the cheaper (Altaria's Sky Attack does what Flamethrower does to Hippowdon, for 5 less)."""
+        return max(options, key=lambda i: (min(dmg[i], ctx.target_hp), -ctx.charged[i].energy))
+
     cheapest = min(affordable, key=lambda i: (ctx.charged[i].energy, -dmg[i]))
-    best = max(range(len(ctx.charged)), key=lambda i: dmg[i])
+    best = hardest(range(len(ctx.charged)))
     kills = [i for i in affordable if dmg[i] >= ctx.target_hp]
     if style == "shielder":
-        return cheapest if ctx.target_shields else max(affordable, key=lambda i: dmg[i])
+        return cheapest if ctx.target_shields else hardest(affordable)
     if style == "baiter":
         if ctx.hp is not None and ctx.incoming is not None and ctx.hp <= ctx.incoming:
             # Their next fast move knocks it out: there's no later throw to bait for. Hit hardest.
-            return max(affordable, key=lambda i: dmg[i])
+            return hardest(affordable)
         if ctx.target_shields:
             # What they'd shield (the baiter's own shield rule): a knockout or a big hit.
             worth = [d >= ctx.target_hp or d >= 0.4 * ctx.target.hp for d in dmg]
@@ -136,6 +142,23 @@ def preferred_throw(style: str, ctx: ThrowContext) -> int | None:
     if style == "casual":
         return affordable[0]
     raise ValueError(style)
+
+
+def undominated(view: View, acts: list) -> list:
+    """`acts` less any charged move another one there does as well for no more energy: as much
+    damage to the Pokémon in now (counting no more than knocks it out), and neither has buffs.
+    Altaria's Flamethrower against Hippowdon is one: Sky Attack does the same 52 for 5 less. A
+    Pokémon with a form ability (Cramorant's Dive catches a Gulp Missile) keeps all its moves."""
+    mon = view.mon
+    plain = [a[1] for a in acts if a[0] == "charged" and not mon.charged[a[1]].buff_chance]
+    if len(plain) < 2 or mon.species.ability:
+        return acts
+    hit = {i: min(damage(mon.charged[i], mon.species, view.foe_species, mon.atk_stage, view.foe_stages[1]),
+                  view.foe_hp) for i in plain}
+    cost = {i: mon.charged[i].energy for i in plain}
+    beaten = {i for i in plain for j in plain
+              if j != i and hit[j] >= hit[i] and cost[j] <= cost[i] and (hit[j] > hit[i] or cost[j] < cost[i] or j < i)}
+    return [a for a in acts if not (a[0] == "charged" and a[1] in beaten)]
 
 
 def throw_probs(style: str, ctx: ThrowContext, eps: float) -> dict[int | None, float]:

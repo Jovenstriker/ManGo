@@ -634,6 +634,12 @@ class View:
         """Species id -> {"fast": Move or None, "charged": set of move ids} for every opponent seen."""
         return self._b.seen[1 - self.side]
 
+    def foe_in_form(self, move: Move) -> Move:
+        """`move` (as listed, the way you saw it) as the Pokémon they have in would throw it now:
+        Morpeko's Aura Wheel is Dark while it's Hangry. The form shows on screen."""
+        mon = self._b.sides[1 - self.side].mon
+        return mon.alt.get(move.id, move) if mon.form == "hangry" else move
+
     def foe_form_of(self, species_id: str) -> str:
         """An opponent Pokémon's form, which the screen shows like its HP."""
         for m in self._b.sides[1 - self.side].mons:

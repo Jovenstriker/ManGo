@@ -1025,9 +1025,21 @@ class FormTests(unittest.TestCase):
         morpeko.energy = 100
         b.step([Scripted([CHARGED(0)]), Scripted()])
         self.assertEqual(morpeko.form, "hangry")
+        # The other side sees the form, so it knows the Aura Wheel it saw is Dark now.
+        self.assertEqual(b.view(1).foe_in_form(mega.moves["AURA_WHEEL_ELECTRIC"]).type, "dark")
         b.step([Scripted([SWITCH(1)]), Scripted()])   # a free switch, in the pause
         self.assertEqual((morpeko.form, morpeko.charged[0].id), ("", "AURA_WHEEL_ELECTRIC"))
         self.assertEqual({e.move.id for e in b.log if e.kind == "charged"}, {"AURA_WHEEL_ELECTRIC"})
+        self.assertEqual(b.view(1).foe_in_form(mega.moves["AURA_WHEEL_ELECTRIC"]).type, "electric")
+        # Any charged move flips the form, not just Aura Wheel: Psychic Fangs, then a Dark Aura Wheel.
+        morpeko = mega_mon("morpeko_full_belly", "THUNDER_SHOCK", "AURA_WHEEL_ELECTRIC", "PSYCHIC_FANGS")
+        morpeko.energy = 100
+        b = Battle([[morpeko], [mega_mon("quagsire", "MUD_SHOT", "AQUA_TAIL", "STONE_EDGE")]], seed=0)
+        b.sides[1].mon.hp = 10_000
+        b.step([Scripted([CHARGED(1)]), Scripted()])
+        self.assertEqual(morpeko.form, "hangry")
+        b.step([Scripted([CHARGED(0)]), Scripted()])
+        self.assertEqual(next(e for e in reversed(b.log) if e.kind == "charged").info["type"], "dark")
 
 
 class TopTeamTests(unittest.TestCase):
@@ -1401,6 +1413,28 @@ class ArenaTests(unittest.TestCase):
         dive = next(c for c in charged if c["name"] == "Dive")
         peck = mega.moves["PECK"]
         self.assertEqual(dive["fast"], -(-40 // peck.energy_gain))
+
+    def test_a_hangry_morpekos_aura_wheel_shows_as_dark(self):
+        # Its first Aura Wheel is Electric; every charged move it throws flips its form, and Aura
+        # Wheel with it. The screen shows the form, so ManGo's info, the shield prompt and the log follow.
+        from experiments.arena import Game
+        from mango_pomdp.battle import Event
+        pool = mega.team_pool("pvpoke")
+        k = next(k for k in pool if "morpeko_full_belly" in mega.teams[k].species)
+        mine = next(x for x in pool if x != k and "morpeko_full_belly" not in mega.teams[x].species)
+        g = Game(mega, TeamPrior(mega), mine, k, mode="realtime", log=None, battles=None, pace=False)
+        spec = list(mega.teams[k].spec)
+        spec = [m for m in spec if m[0] == "morpeko_full_belly"] + [m for m in spec if m[0] != "morpeko_full_belly"]
+        g.battle = Battle([build_team(mega, g.ours), build_team(mega, spec)], seed=1)
+        aura = lambda: {c["name"]: c["type"] for c in g._likely(g.battle.view(0))["charged"]}["Aura Wheel"]  # noqa: E731
+        self.assertEqual(aura(), "electric")
+        g.battle.sides[1].mon.set_form("hangry")
+        self.assertEqual(aura(), "dark")
+        self.assertEqual({m.type for m in g._could_be(g.battle.view(0)) if m.name == "Aura Wheel"}, {"dark"})
+        e = Event(5, 1, "charged", "morpeko_full_belly", mega.moves["AURA_WHEEL_ELECTRIC"],
+                  {"shielded": False, "disguise": False, "damage": 50, "type": "dark",
+                   "target": g.battle.sides[0].mon.species.id})
+        self.assertEqual((g._line(e)["type"], g._mark(e)["type"]), ("dark", "dark"))
 
     def test_the_record_is_kept_by_the_team_you_played(self):
         import tempfile

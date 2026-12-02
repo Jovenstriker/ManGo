@@ -609,6 +609,7 @@ class Game:
         """The charged moves a throw could be: their likely ones they have the counted energy for
         (all of their likely ones if the count says none)."""
         _, _, likely = self._likely_moves(view)
+        likely = [view.foe_in_form(m) for m in likely]   # Morpeko's Aura Wheel: Dark while it's Hangry
         energy = self.counter.energy.get(view.foe_species.id, 0)
         return [m for m in likely if energy >= m.energy] or likely
 
@@ -763,7 +764,8 @@ class Game:
         charged = []
         for mv in moves:
             need = max(0, math.ceil((mv.energy - energy) / fast.energy_gain)) if fast.energy_gain else 0
-            charged.append({"name": mv.name, "type": mv.type, "energy": mv.energy, "seen": mv.id in seen["charged"],
+            now = view.foe_in_form(mv)   # as it would throw it now: Morpeko's Aura Wheel is Dark while Hangry
+            charged.append({"name": now.name, "type": now.type, "energy": mv.energy, "seen": mv.id in seen["charged"],
                             "ready": energy >= mv.energy, "fast": need, "turns": need * fast.turns})
         return {"fast": {"name": fast.name, "type": fast.type, "turns": fast.turns, "gain": fast.energy_gain,
                          "seen": seen["fast"] is not None}, "charged": charged, "energy": energy}
@@ -798,7 +800,9 @@ class Game:
                         text += f". {other} {other_name}'s {gd.moves[e.info['cmp_canceled']].name} never went off"
                 else:
                     text = f"CMP: both threw at once and {other.lower()} {other_name} went first ({why}). " + text
-            return {"kind": "charged", "who": who, "turn": e.turn, "type": e.move.type, "damage": e.info["damage"],
+            # The type it hit with, which can differ from the move as listed (Morpeko's Aura Wheel).
+            return {"kind": "charged", "who": who, "turn": e.turn, "type": e.info.get("type", e.move.type),
+                    "damage": e.info["damage"],
                     "shielded": e.info["shielded"], "cmp": e.info.get("cmp"), "text": text}
         if e.kind == "gulp":
             return {"kind": "gulp", "who": who, "turn": e.turn, "damage": e.info["damage"],
@@ -816,7 +820,7 @@ class Game:
         if e.kind == "fast":
             return {"k": "fast", "s": e.side, "t0": max(0, e.info.get("started", e.turn)), "t1": e.turn}
         if e.kind == "charged":
-            return {"k": "charged", "s": e.side, "t0": e.turn, "type": e.move.type, "move": e.move.name,
+            return {"k": "charged", "s": e.side, "t0": e.turn, "type": e.info.get("type", e.move.type), "move": e.move.name,
                     "shielded": e.info["shielded"]}
         if e.kind in ("faint", "gulp"):
             return {"k": e.kind, "s": e.side, "t0": e.turn}

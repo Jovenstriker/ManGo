@@ -631,7 +631,7 @@ class Planner:
     def _blind_default(self, view: View) -> bool:
         """The default play's shield, blind: as if the hardest hit of their likely moves they could
         afford were coming."""
-        likely = [self.gd.moves[m] for m, w in self.belief.moves_posterior(view.foe_species.id)
+        likely = [view.foe_in_form(self.gd.moves[m]) for m, w in self.belief.moves_posterior(view.foe_species.id)
                   if w > 0 and m in self.gd.moves]
         if not likely:
             return view.mon.hp < 0.5 * view.mon.max_hp

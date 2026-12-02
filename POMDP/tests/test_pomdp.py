@@ -6,7 +6,7 @@ import unittest
 
 from mango_pomdp.battle import CHARGED, FAST, SWITCH, SWITCH_TURNS, WAIT, Battle, Mon
 from mango_pomdp.belief import Belief
-from mango_pomdp.duel import CDuel, Duel, DuelPlayer, Fighter, _library, play_out, solve_matrix
+from mango_pomdp.duel import ATK, HP, CDuel, Duel, DuelPlayer, Fighter, _library, play_out, solve_matrix
 from mango_pomdp import gamedata
 from mango_pomdp.gamedata import IMMUNE, SE, damage, effectiveness, load
 from mango_pomdp.match import make_player, play
@@ -748,6 +748,19 @@ class PlannerTests(unittest.TestCase):
         self.assertIsInstance(dp, DuelPlayer)
         self.assertIn(p.act(b.view(0)), b.view(0).legal_actions())
         self.assertIs(p.endgame.player(b.view(0), p.belief), dp)   # one solve per pair of movesets
+
+    def test_the_endgame_steps_aside_when_a_wait_puts_the_fast_moves_out_of_step(self):
+        from mango_pomdp.planner import Planner
+        b = Battle([[mon("medicham", fast="COUNTER")], [mon("swampert", fast="MUD_SHOT")]], seed=0)
+        p = Planner(gd, prior, rollouts=2, endgame=True, seed=1)
+        p.start(0)
+        p.observe(b.log)
+        dp = p.endgame.player(b.view(0), p.belief)
+        self.assertEqual(dp.duel.n, (2, 2))
+        self.assertEqual(dp.rhythm(b.view(0)), 0)          # both free: the start of the rhythm
+        b.sides[1].busy_until, b.sides[1].fast_due = 1, 0   # their Mud Shot half done: Medicham waited a turn
+        self.assertIsNone(dp.rhythm(b.view(0)))            # two-turn moves a turn apart fit no turn of the solution
+        self.assertIn(p.act(b.view(0)), b.view(0).legal_actions())   # so the planner plays it instead
 
     def test_rollout_policy_catches_a_big_hit_on_a_resist(self):
         from mango_pomdp.planner import _Catcher
@@ -1986,6 +1999,20 @@ class DuelTests(unittest.TestCase):
             self.assertEqual(py.value(s), c.value(s), (a, b))
             sp, sc = py.strategy(s, 0), c.strategy(s, 0)
             self.assertEqual((sp.payoffs, sp.mix), (sc.payoffs, sc.mix), (a, b))
+
+    def test_solver_cmp_goes_by_attack_before_the_shadow_bonus_and_buffs(self):
+        # Both at 1 HP with full energy and no shields: whoever throws first wins.
+        for solver in [Duel] + ([CDuel] if _library() else []):
+            mirror = solver(Fighter.of(gd, "swampert_shadow"), Fighter.of(gd, "swampert"))
+            s = list(mirror.start((0, 0), (100, 100)))
+            s[HP] = s[HP + 1] = 1
+            s[ATK + 1] = 4   # the regular one buffed: still a tie, so a coin flip
+            self.assertAlmostEqual(mirror.strategy(tuple(s), 0).payoffs[1][1], 0, delta=0.05, msg=solver.__name__)
+            duel = solver(Fighter.of(gd, "registeel"), Fighter.of(gd, "swampert"))
+            s = list(duel.start((0, 0), (100, 100)))
+            s[HP] = s[HP + 1] = 1
+            s[ATK] = 4       # Registeel buffed still throws second
+            self.assertLess(duel.strategy(tuple(s), 0).payoffs[1][1], -0.5, solver.__name__)
 
     def test_solution_cannot_be_exploited(self):
         duel = Duel(Fighter.of(gd, "registeel"), Fighter.of(gd, "swampert"))

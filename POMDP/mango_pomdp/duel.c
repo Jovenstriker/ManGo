@@ -25,7 +25,7 @@ typedef struct {
     int buff_self[2][2];
     int buff_opp[2][2];
     double buff_chance[2];
-    double atk[9];   /* attack stat at each stage, for CMP */
+    double cmp_atk;   /* the Attack stat CMP goes by: no shadow bonus, no buffs */
 } SideSpec;
 
 typedef struct { uint64_t key; double value; } Slot;
@@ -232,7 +232,7 @@ static double resolve(Duel *d, const int *s, int k, int a0, int a1) {
     Queue q = {0, {0, 0}, {0, 0}};
     for (int x = 0; x < 2; x++) if (!quiet(acts[x])) { q.x[q.n] = x; q.i[q.n] = acts[x]; q.n++; }
     if (q.n == 2) {
-        double atk0 = d->s[0].atk[st[ATK] + 4], atk1 = d->s[1].atk[st[ATK + 1] + 4];
+        double atk0 = d->s[0].cmp_atk, atk1 = d->s[1].cmp_atk;
         Queue r = {2, {q.x[1], q.x[0]}, {q.i[1], q.i[0]}};
         if (atk1 > atk0) q = r;
         else if (atk1 == atk0) {

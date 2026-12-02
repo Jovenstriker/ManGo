@@ -281,7 +281,7 @@ class Equilibrium(Planner):
         else:
             if self.endgame and not self.oracle:
                 dp = self.endgame.player(view, self.belief)
-                if dp is not None:
+                if dp is not None and dp.rhythm(view) is not None:   # else out of the solution's step
                     return dp.act(view)
             if self.holds(view):
                 return FAST   # holding the knockout is never worse: they can't throw first or get away

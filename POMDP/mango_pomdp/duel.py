@@ -50,7 +50,7 @@ from itertools import combinations
 from pathlib import Path
 
 from .battle import CHARGED, FAST, Battle, Mon, View
-from .gamedata import MAX_ENERGY, MAX_STAGE, GameData, Move, Species, damage, stage_multiplier
+from .gamedata import MAX_ENERGY, MAX_STAGE, GameData, Move, Species, damage
 
 # A state is a tuple of 10 ints: field + side.
 HP, E, SH, ATK, DEF = 0, 2, 4, 6, 8
@@ -275,7 +275,7 @@ class Duel:
         floating = [x for x in (0, 1) if _quiet(acts[x])]
         queue = [(x, acts[x]) for x in (0, 1) if not _quiet(acts[x])]
         if len(queue) == 2:
-            atk = [self.f[x].species.atk * stage_multiplier(st[ATK + x]) for x in (0, 1)]
+            atk = [self.f[x].species.cmp_atk for x in (0, 1)]   # CMP: no shadow bonus, no buffs
             if atk[1] > atk[0]:
                 queue.reverse()
             elif atk[1] == atk[0]:
@@ -342,7 +342,7 @@ class _SideSpec(ctypes.Structure):
                 ("n_charged", ctypes.c_int), ("fast_dmg", ctypes.c_int * 81), ("cost", ctypes.c_int * 2),
                 ("dmg", (ctypes.c_int * 81) * 2), ("buff_self", (ctypes.c_int * 2) * 2),
                 ("buff_opp", (ctypes.c_int * 2) * 2), ("buff_chance", ctypes.c_double * 2),
-                ("atk", ctypes.c_double * 9)]
+                ("cmp_atk", ctypes.c_double)]
 
 
 _lib: ctypes.CDLL | None | bool = None
@@ -404,10 +404,10 @@ class CDuel(Duel):
         f = self.f[x]
         if len(f.charged) > 2:
             raise ValueError("at most two charged moves")
-        sp = _SideSpec(hp=f.species.hp, fast_turns=f.fast.turns, fast_gain=f.fast.energy_gain, n_charged=len(f.charged))
+        sp = _SideSpec(hp=f.species.hp, fast_turns=f.fast.turns, fast_gain=f.fast.energy_gain, n_charged=len(f.charged),
+                       cmp_atk=f.species.cmp_atk)
         stages = range(-MAX_STAGE, MAX_STAGE + 1)
         for a in stages:
-            sp.atk[a + MAX_STAGE] = f.species.atk * stage_multiplier(a)
             for d in stages:
                 sp.fast_dmg[(a + 4) * 9 + d + 4] = self._damage(x, f.fast, a, d)
                 for i, c in enumerate(f.charged):
@@ -476,13 +476,15 @@ class DuelPlayer:
         pair = (mine, theirs) if self.side == 0 else (theirs, mine)
         return [v for field in zip(*pair) for v in field]
 
-    def rhythm(self, view: View) -> int:
-        """The turn's place in the rhythm, worked out from when each side can act next."""
+    def rhythm(self, view: View) -> int | None:
+        """The turn's place in the rhythm, worked out from when each side can act next. None if no
+        turn of it fits: the solution has both sides' fast moves starting together after each charged
+        move, and a wait (or a fast move other than the one guessed for them) can put them out of step."""
         waits = [max(0, view.me.busy_until - view.turn), view.foe_timer[0]]
         if self.side == 1:
             waits.reverse()
         n = self.duel.n
-        return next(k for k in range(self.duel.period) if all((k + waits[x]) % n[x] == 0 for x in (0, 1)))
+        return next((k for k in range(self.duel.period) if all((k + waits[x]) % n[x] == 0 for x in (0, 1))), None)
 
     def act(self, view: View) -> tuple[str, int]:
         strat = self.duel.strategy(tuple(self.state(view)), self.rhythm(view))

@@ -139,9 +139,11 @@ Every style's "bigger" or "hardest" move counts damage only up to a knockout, an
 equal hits it's the cheaper: Altaria's Sky Attack (50 energy, Flying from a Flying type) does what
 Flamethrower (55) does to Hippowdon, and until 2026-12-02 the baiter threw Flamethrower there,
 the first one listed. The searches leave such a move out of their options altogether
-(`policies.undominated`): a charged move that another does as well for no more energy, when
-neither has a chance to raise or lower a stat (Moonblast's 10% Attack drop can be worth paying
-for) and the thrower has no form ability (Cramorant's Dive catches a Gulp Missile).
+(`policies.undominated`): a charged move that another does as well for no more energy, with a
+stat change at least as good. A chance that only helps (Moonblast's 10% drop to their Attack)
+counts for a move, so Moonblast (50 energy, 52 to Hippowdon) beats Flamethrower too; a move with a
+stat change is beaten only by one with the same change, and one that lowers its own stats beats
+nothing. A Pokémon with a form ability keeps all its moves (Cramorant's Dive catches a Gulp Missile).
 Planner against planner, the rule makes no measurable difference: with credible baits as its own
 policy it scores 0.505 ± 0.029 against the old rule, over 150 pairs of listed Mega Great League
 teams from both sides. That's expected, since in the simulator the defending controller is told

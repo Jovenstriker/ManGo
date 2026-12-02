@@ -108,10 +108,15 @@ def preferred_throw(style: str, ctx: ThrowContext) -> int | None:
         return None
     dmg = [damage(c, ctx.species, ctx.target, ctx.atk_stage, ctx.target_def_stage) for c in ctx.charged]
 
+    def gain(c):   # a chance to raise its own stats or lower theirs counts for a move; lowering its own, against
+        helps = all(x >= 0 for x in c.buff_self) and all(x <= 0 for x in c.buff_opponent)
+        return c.buff_chance if helps else -c.buff_chance
+
     def hardest(options):
         """The hardest hit, counting no more than it takes to knock them out; between equal hits,
-        the cheaper (Altaria's Sky Attack does what Flamethrower does to Hippowdon, for 5 less)."""
-        return max(options, key=lambda i: (min(dmg[i], ctx.target_hp), -ctx.charged[i].energy))
+        the cheaper (Altaria's Sky Attack does what Flamethrower does to Hippowdon, for 5 less),
+        then the one whose stat change helps (Moonblast's 10% Attack drop)."""
+        return max(options, key=lambda i: (min(dmg[i], ctx.target_hp), -ctx.charged[i].energy, gain(ctx.charged[i])))
 
     cheapest = min(affordable, key=lambda i: (ctx.charged[i].energy, -dmg[i]))
     best = hardest(range(len(ctx.charged)))
@@ -144,20 +149,34 @@ def preferred_throw(style: str, ctx: ThrowContext) -> int | None:
     raise ValueError(style)
 
 
+def _effects_as_good(b: Move, a: Move) -> bool:
+    """Whether move b's chance to change stats is at least as good for its thrower as move a's:
+    the same, or a has none and b's only helps (raises its own stats or lowers theirs, like
+    Moonblast's 10% Attack drop). A move that lowers its own stats is never compared."""
+    if (b.buff_chance, b.buff_self, b.buff_opponent) == (a.buff_chance, a.buff_self, a.buff_opponent):
+        return True
+    helps = all(x >= 0 for x in b.buff_self) and all(x <= 0 for x in b.buff_opponent)
+    return not a.buff_chance and helps
+
+
 def undominated(view: View, acts: list) -> list:
     """`acts` less any charged move another one there does as well for no more energy: as much
-    damage to the Pokémon in now (counting no more than knocks it out), and neither has buffs.
-    Altaria's Flamethrower against Hippowdon is one: Sky Attack does the same 52 for 5 less. A
+    damage to the Pokémon in now (counting no more than knocks it out), with a stat change at
+    least as good (_effects_as_good). Against Hippowdon, Altaria's Flamethrower (55) loses to Sky
+    Attack and to Moonblast (both 50, the same 52 damage, and Moonblast may lower its Attack). A
     Pokémon with a form ability (Cramorant's Dive catches a Gulp Missile) keeps all its moves."""
     mon = view.mon
-    plain = [a[1] for a in acts if a[0] == "charged" and not mon.charged[a[1]].buff_chance]
-    if len(plain) < 2 or mon.species.ability:
+    charged = [a[1] for a in acts if a[0] == "charged"]
+    if len(charged) < 2 or mon.species.ability:
         return acts
-    hit = {i: min(damage(mon.charged[i], mon.species, view.foe_species, mon.atk_stage, view.foe_stages[1]),
-                  view.foe_hp) for i in plain}
-    cost = {i: mon.charged[i].energy for i in plain}
-    beaten = {i for i in plain for j in plain
-              if j != i and hit[j] >= hit[i] and cost[j] <= cost[i] and (hit[j] > hit[i] or cost[j] < cost[i] or j < i)}
+    moves = {i: mon.charged[i] for i in charged}
+    hit = {i: min(damage(m, mon.species, view.foe_species, mon.atk_stage, view.foe_stages[1]), view.foe_hp)
+           for i, m in moves.items()}
+    beaten = {i for i in charged for j in charged
+              if j != i and hit[j] >= hit[i] and moves[j].energy <= moves[i].energy
+              and _effects_as_good(moves[j], moves[i])
+              and (hit[j] > hit[i] or moves[j].energy < moves[i].energy or not _effects_as_good(moves[i], moves[j])
+                   or j < i)}
     return [a for a in acts if not (a[0] == "charged" and a[1] in beaten)]
 
 

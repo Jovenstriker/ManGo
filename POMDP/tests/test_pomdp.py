@@ -129,6 +129,20 @@ class BattleTests(unittest.TestCase):
         self.assertEqual(undominated(b.view(1), legal), [a for a in legal if a != CHARGED(0)])
         hip.hp = 5   # both knock it out: the cheaper still
         self.assertNotIn(CHARGED(0), undominated(b.view(1), legal))
+        # Moonblast does the same to Hippowdon for 50, and may lower its Attack: Flamethrower loses to it too.
+        hip.hp = hip.max_hp
+        alt.charged = (flame, gd.moves["MOONBLAST"])
+        moon = alt.charged[1]
+        self.assertGreater(moon.buff_chance, 0)
+        self.assertEqual(damage(moon, alt.species, hip.species, 0, 0), damage(flame, alt.species, hip.species, 0, 0))
+        self.assertEqual(Heuristic("baiter", eps=0.0).act(b.view(1)), CHARGED(1))
+        self.assertEqual(undominated(b.view(1), legal), [a for a in legal if a != CHARGED(0)])
+        # Moonblast against Sky Attack: the same cost and damage, plus its chance. Moonblast stays, Sky Attack goes.
+        alt.charged = (moon, sky)
+        self.assertEqual(undominated(b.view(1), legal), [a for a in legal if a != CHARGED(1)])
+        # And a move that lowers its own stats never beats one that doesn't, however cheap.
+        from mango_pomdp.policies import _effects_as_good
+        self.assertFalse(_effects_as_good(gd.moves["SUPER_POWER"], flame))
 
     def test_cmp_goes_by_attack_before_the_shadow_bonus_and_buffs(self):
         # Cramorant has more Attack than Quagsire. Shadow Quagsire's 1.2x bonus counts for damage, not CMP.

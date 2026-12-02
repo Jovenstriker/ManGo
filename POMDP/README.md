@@ -1049,8 +1049,9 @@ Now every turn with a charged move, shielded or not, is followed by a pause (`Ba
 step in which no time passes):
 - either side can switch then for free, both choosing at once without seeing the other's choice;
 - the Pokémon coming in plays the next turn, and both sides choose that turn seeing who's in;
-- a side whose Pokémon just came in after a faint isn't asked (that pick was its choice), nor one
-  whose switch timer is still running;
+- there's no pause after a turn where a Pokémon fainted: the next turn starts with its
+  replacement in, and neither side switches for free;
+- a side whose switch timer is still running isn't asked;
 - any other switch costs the turn.
 
 The bots decide the pause like any other decision. The planner and POMCP weigh switching against
@@ -1062,7 +1063,9 @@ from the end of that turn, through the pause, instead of replaying the turn (`Ba
 Decision regret on your recordings treats a recorded "(0 turns)" switch as a free switch in the pause.
 
 Results earlier in this README were run under the old rule. The arena's rules version is 4, so
-its saved battles and record from earlier rules were cleared.
+its saved battles and record from earlier rules were cleared. (Rules version 5 dropped the pause
+after a faint. Until then the side that didn't faint got a free switch there, and the runs below,
+up to and including "Every bot shields blind", were played that way.)
 
 **The top bots again, under the new rule.** This is a round robin of the five strongest bots on
 the same 100 fresh team pairs and seeds as before (each pair from both sides, 12 rollouts). Row

@@ -25,9 +25,9 @@ The pause: after every turn with a charged move (either side's, shielded or not)
 pauses before the next turn, and either side can switch then for free: a 0-turn switch. Both
 choose at once, each not knowing the other's choice (`View.pause`: a bench Pokémon, or WAIT to
 stay). No time passes and the Pokémon coming in plays the next turn, so a switch there costs no
-turn, and both sides choose that turn's action seeing who's in. A side whose Pokémon just came
-in after a faint isn't asked: that pick was its decision. A side with its switch timer running
-isn't either.
+turn, and both sides choose that turn's action seeing who's in. There's no pause after a turn
+where a Pokémon fainted: the next turn starts with its replacement in, and neither side switches
+for free. A side with its switch timer running isn't asked.
 
 The switch timer runs down a turn at a time, and every charged move, shielded or not, takes 10
 more seconds off both players' timers (the game's clock keeps running through the charged move).
@@ -348,15 +348,11 @@ class Battle:
             if kind == "switch" and side.switch_timer == 0 and arg in side.bench():
                 self._switch_in(s, arg, timer=True, free=True)
 
-    def _pause_sides(self, replaced: tuple[int, ...] | None = None) -> tuple[int, ...]:
+    def _pause_sides(self) -> tuple[int, ...]:
         """Who can switch in the pause after a charged move (the turn just ended): a side with its
-        switch timer run out and a Pokémon behind, unless its Pokémon just came in after a faint
-        (`replaced`; by default, any that came in that turn with its timer run out, which only a
-        replacement does once the battle is under way)."""
-        def just_in(s: int, side: Side) -> bool:
-            return s in replaced if replaced is not None else side.entered == self.turn - 1
+        switch timer run out and a Pokémon behind."""
         return tuple(s for s, side in enumerate(self.sides)
-                     if side.switch_timer == 0 and side.bench() and side.mon.hp > 0 and not just_in(s, side))
+                     if side.switch_timer == 0 and side.bench() and side.mon.hp > 0)
 
     # Pieces of a turn, public so a planner can evaluate one decision mid-turn ---------------
 
@@ -455,13 +451,13 @@ class Battle:
             score = [(side.remaining(), sum(m.hp / m.max_hp for m in side.mons)) for side in self.sides]
             self.winner = -1 if score[0] == score[1] else (0 if score[0] > score[1] else 1)
         # After a charged move, shielded or not, the game pauses: a free switch for either side.
-        self.pause = self._pause_sides(self.replaced) if charged_used and not self.done else ()
+        # Not after a faint: the next turn starts with the replacement in.
+        self.pause = self._pause_sides() if charged_used and not self.done and not self.replaced else ()
         self.replaced = ()
 
     def finish_replace(self, s: int, i: int, controllers: list[Controller]) -> None:
         """The rest of a turn from side s's pick after a faint: bench slot i comes in, the other
-        side picks too after a double knockout, and the turn ends (into the pause, if a charged
-        move went off this turn)."""
+        side picks too after a double knockout, and the turn ends (no pause after a faint)."""
         self._switch_in(s, i, timer=False)
         self.replaced += (s,)
         self.handle_faints(controllers)

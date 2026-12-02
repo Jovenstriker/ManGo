@@ -176,12 +176,18 @@ class BattleTests(unittest.TestCase):
         seen.clear()
         b.step([Scripted(), Watcher()])                       # the next turn: both see who's in
         self.assertEqual(b.turn, 2)
-        # No pause with the timer running, nor for a Pokémon that just came in after a faint.
+        # No pause for a side with its switch timer running.
+        b = Battle([[mon("medicham"), mon("azumarill")], [mon("swampert"), mon("registeel")]], seed=0)
+        b.sides[0].mon.energy = 100
+        b.sides[0].switch_timer = 30
+        b.step([Scripted([CHARGED(0)]), Scripted()])
+        self.assertEqual(b.pause, (1,))
+        # No pause at all after a faint, for either side: the next turn starts with the replacement in.
         b = Battle([[mon("medicham"), mon("azumarill")], [mon("swampert"), mon("registeel")]], seed=0)
         b.sides[0].mon.energy, b.sides[1].mon.hp = 100, 1
-        b.sides[0].switch_timer = 30
         b.step([Scripted([CHARGED(0)]), Scripted()])          # knocks Swampert out
-        self.assertEqual((b.sides[1].mon.species.id, b.pause), ("registeel", ()))
+        self.assertEqual((b.sides[1].mon.species.id, b.pause, b.turn), ("registeel", (), 1))
+        self.assertEqual(b.view(0).legal_actions()[0], FAST)
 
     def test_planner_shields_against_a_pokemon_that_just_switched_in_free(self):
         # Swampert throws; in the pause the opponent switches to Azumarill, which throws at once:

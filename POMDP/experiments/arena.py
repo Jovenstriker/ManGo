@@ -20,7 +20,8 @@ fast move, or leave auto attack on; charged moves fire when your fast move finis
 
 Either way, after every charged move (yours or theirs, shielded or not) the game pauses, and
 either of you can switch then for free: the Pokémon coming in plays the next turn, and you both
-pick that turn's move seeing who's in. Turn by turn, the pause asks you: a bench Pokémon, or stay.
+pick that turn's move seeing who's in. Not when a Pokémon fainted that turn: then the next turn
+starts with its replacement in. Turn by turn, the pause asks you: a bench Pokémon, or stay.
 In real time, press a switch during the charged move's pause. Any other switch costs a turn.
 
 Opponents are players from mango_pomdp.match. "blind" picks the rollout planner or POMCP at random
@@ -62,12 +63,13 @@ BATTLES = LOG.parent / "battles"   # one JSON file per finished battle, replayab
 # The battle rules a saved battle was played under; replays and training need the same rules.
 # Bump it whenever the rules change: the arena then deletes the saved battles and record lines
 # from earlier rules when it starts (purge_old_rules), so everything starts over.
+#   5 (2026-12-01): no free switch after a turn where a Pokémon fainted
 #   4 (2026-12-01): a free switch in the pause after every charged move, both sides choosing at
 #                   once; any other switch costs a turn (the free switch used to be the turn after)
 #   3 (2026-11-30): every charged move also takes 10 s off both switch timers
 #   2 (2026-11-30): a charged move goes before fast moves in progress, which land right after it
 #   1: fast moves in progress landed first
-RULES = 4
+RULES = 5
 # The bots' version. Bump it when the bots change enough that your record against them should start
 # over: the arena then clears the record lines from earlier versions when it starts. The saved
 # battles stay, since they hold both sides' decisions and still replay the same.

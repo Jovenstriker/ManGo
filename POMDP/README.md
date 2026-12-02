@@ -1242,14 +1242,51 @@ pairs being shared. Against the held-out opponents:
   The earlier 0.573 head to head doesn't hold up under the final rules.
 - **Your switches and picks:** searching them makes the strongest bot. `-all` beats every other bot
   head to head, 0.585 to 0.682.
-  - The likely reason is that the 20% mirror model of you barely switches: only at a new matchup,
-    out of a clearly bad one, or to catch a big hit. The bots it plays switch far more, so a bot
-    planning against the mirror overrates lines where you stay in.
-  - This hasn't been measured directly, for instance by how often each bot's throws get caught.
+  - Replaying the games shows it's mostly switches `-all` doesn't make, above all switching its
+    lead (next section).
 - **The other rule change:** dropping the free switch after a faint, on the same pairs, moved
   `-all`'s average by +0.034 ± 0.020 and `planner-list`'s by −0.045 ± 0.017. The others moved by
   less than one standard error. Every bot did 0.01 to 0.06 worse against `learned-player` than
   before.
+
+## Why searching your switches wins
+
+`python3 -m experiments.divergence` replays the final round robin's games of `pomcp-list-both` and
+`pomcp-list-both-all` against the same four opponents, recording every decision, and
+`python3 -m experiments.divergence report` reports them. All 1,600 replays reproduce their saved
+results.
+
+Against each opponent, the two bots sit in the same seat, on the same team pairs, with the same
+seeds. So the two games on a pair are the same game until the first decision where the two bots
+choose differently: until then the opponent sees the same thing, so it chooses the same. Grouping
+the 800 pairs of games by that first different decision splits the score difference exactly.
+`-all` scores 0.651 against the four, `pomcp-list-both` 0.564:
+
+| First different decision | Games | Change in those games | Share of the +0.087 |
+|---|---|---|---|
+| only `pomcp-list-both` makes a paid switch | 256 | +0.158 ± 0.041 | +0.051 |
+| whether and which charged move to throw | 211 | +0.085 ± 0.042 | +0.022 |
+| the free switch in the pause | 56 | +0.107 ± 0.066 | +0.007 |
+| shields | 72 | +0.042 ± 0.069 | +0.004 |
+| only `-all` makes a paid switch | 125 | +0.020 ± 0.057 | +0.003 |
+| waits, other switch targets, picks, never differ | 80 | 0 | 0 |
+
+- **It's mostly the lead.** In 203 of the 256 games where only `pomcp-list-both` switched, it
+  switched out its lead on turn 0 to 2, and `-all` kept its lead in.
+- **The opponent answers that switch.** After it, the opponent switched within two turns in 41%
+  of those games; in `-all`'s games, where it stayed in, in 12%.
+- **Over a whole game the rates barely differ:** 1.92 paid switches for `-all`, 2.00 for
+  `pomcp-list-both`. It's which switches, not how many.
+
+Why they disagree: in `pomcp-list-both`'s simulations your switches come from the 20% mirror's
+default, which reconsiders only within two turns of a new matchup, and only out of a clearly bad
+one. So a lead switch into a better matchup looks like it keeps that matchup. In `-all`'s, your
+reply is searched, and whoever switches second picks the matchup.
+
+This credits each game to its first different decision, including everything that differs after
+it, and the searches are stochastic, so some splits are noise (those groups average near zero).
+Top players in the Gdańsk stream often switched their lead where the planner would have stayed
+in, so whether `-all` is right to stay in against people is still open.
 
 ## Playing against the planner
 
@@ -1381,7 +1418,9 @@ section's `--arena`.
                                head_to_head.py (one player against another on listed Mega Great League teams),
                                round_robin.py, held_out.py (bots compared on shared team pairs, with
                                thinking time), round_robin_report.py, free_switch_report.py and
-                               compute_tree_report.py (their reports; results in data/local/results/)
+                               compute_tree_report.py, blind_report.py, final_report.py (their reports;
+                               results in data/local/results/), divergence.py (the final games replayed,
+                               split by where two bots' games first differ)
     tests/                     simulator, solver, prior, belief and planner checks
 
 ## Simplifications and next steps

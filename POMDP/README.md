@@ -1204,6 +1204,53 @@ What changed, on the same pairs:
 The thinking times in this run doubled for every bot alike, because the Mac was short on memory for
 part of it. So they aren't comparable with the last section's seconds.
 
+## Final results
+
+These are the final rules: arena rules 5 and bots 2. Every bot shields blind, and every charged
+move is followed by a free switch, except after a faint. The runs use the same 100 team pairs and
+seeds as the last two sections (from 50000), at 12 rollouts. `experiments.final_report` reports them.
+
+| Row bot | both | both-all | one-blind | mirror-20 | list | pomcp-mixed | Average |
+|---|---|---|---|---|---|---|---|
+| `pomcp-list-both-all` | 0.585 | — | 0.600 | 0.680 | 0.682 | 0.642 | **0.638 ± 0.015** |
+| `pomcp-list-one-blind` | 0.505 | 0.400 | — | 0.590 | 0.618 | 0.595 | 0.541 ± 0.016 |
+| `pomcp-list-both` | — | 0.415 | 0.495 | 0.530 | 0.635 | 0.595 | 0.534 ± 0.017 |
+| `pomcp-list-mixed` | 0.405 | 0.357 | 0.405 | 0.487 | 0.615 | — | 0.454 ± 0.016 |
+| `planner-list-mirror-20` | 0.470 | 0.320 | 0.410 | — | 0.545 | 0.512 | 0.452 ± 0.017 |
+| `planner-list` | 0.365 | 0.318 | 0.383 | 0.455 | — | 0.385 | 0.381 ± 0.014 |
+
+Each cell is ± about 0.03. The averages are taken per team pair, so their errors allow for the
+pairs being shared. Against the held-out opponents:
+
+| Bot | vs `learned-player` | vs `style-per-decision` |
+|---|---|---|
+| `pomcp-list-both` | 0.917 | 0.935 |
+| `pomcp-list-both-all` | 0.920 | 0.880 |
+| `pomcp-list-one-blind` | 0.940 | 0.917 |
+| `planner-list-mirror-20` | 0.905 | 0.940 |
+
+**Which part of your play each search bot covers in its tree**, with everything else the same:
+
+| Bot | Its tree over your play covers | Average |
+|---|---|---|
+| `pomcp-list-one-blind` | nothing (your play is the 20% mirror's) | 0.541 |
+| `pomcp-list-both` | your charged moves and shields | 0.534 |
+| `pomcp-list-both-all` | those, plus your switches (free ones included), waits to catch, and picks after a faint | 0.638 |
+
+- **Your charged moves:** searching them adds nothing. Head to head, `pomcp-list-both` and the same
+  bot without that tree are even (0.495 ± 0.036). Against the other four it averages −0.007 ± 0.025.
+  The earlier 0.573 head to head doesn't hold up under the final rules.
+- **Your switches and picks:** searching them makes the strongest bot. `-all` beats every other bot
+  head to head, 0.585 to 0.682.
+  - The likely reason is that the 20% mirror model of you barely switches: only at a new matchup,
+    out of a clearly bad one, or to catch a big hit. The bots it plays switch far more, so a bot
+    planning against the mirror overrates lines where you stay in.
+  - This hasn't been measured directly, for instance by how often each bot's throws get caught.
+- **The other rule change:** dropping the free switch after a faint, on the same pairs, moved
+  `-all`'s average by +0.034 ± 0.020 and `planner-list`'s by −0.045 ± 0.017. The others moved by
+  less than one standard error. Every bot did 0.01 to 0.06 worse against `learned-player` than
+  before.
+
 ## Playing against the planner
 
 `python3 -m experiments.play` is a 3v3 battle in the terminal: you play one side, and the

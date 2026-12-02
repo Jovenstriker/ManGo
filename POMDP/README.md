@@ -1378,6 +1378,34 @@ those, `arena.replay` plays the battle again exactly, and a test checks the repl
 matches. That's what lets the bot learn from the games you play against it: see the next
 section's `--arena`.
 
+### How you compare: the bot in your seat
+
+Your record against a bot mixes how well you played with how good your matchups were.
+`python3 -m experiments.your_seat` takes the matchups out. For each game you played against
+`pomcp-list-both-all` (`BOT=` for another), the same bot plays your side against itself 10 times:
+your team and lead against the team you faced, from the same battle seed, at the arena's settings.
+A bot scores 0.5 against itself only on even matchups, so its score in your seat is par for the
+matchups you had.
+
+The first 22 games, by a player rated 2,750 in Go Battle League (Expert), all with PvPoke's team #1
+in its listed order, against a different listed team each game, turn by turn, with ManGo info on
+and the bot at 48 rollouts:
+
+| | Score |
+|---|---|
+| The player | 9 / 22 = 0.409 |
+| The bot in the player's seat | 9.5 / 22 = 0.432 |
+| The player less the bot, paired by matchup | −0.023 ± 0.105 |
+
+- The player does about as well against the bot as the bot does against itself. Twenty-two games
+  rule out only a gap of more than about 0.2 either way.
+- The matchups were a little against the player: par was 0.43, not 0.5. A few were close to lost
+  from the start: from the player's seat the bot won 0.5 of 10 against #16, and 1 against #13 and #35.
+- The player's wins came on the better matchups: par was 0.50 on the games they won and 0.38 on
+  the ones they lost.
+- No sign of the player learning to beat it: 4 wins in the first 11 games, 5 in the last 11.
+- The games came about 75 seconds apart, so turn by turn wasn't much slower than the game.
+
 ## Layout
 
     data/great_league.json     PvPoke's top 200 Great League Pokémon (stats, types, move usage, counters) and their moves,
@@ -1412,6 +1440,7 @@ section's `--arena`.
                                recorded_battles.py, recorded_paths.py (the same from Battle Turns, local),
                                regret.py (your decisions scored, local), play.py (you against the planner),
                                arena.py and arena.html (the same in your browser, turn by turn or in real time),
+                               your_seat.py (the bot in your seat on the matchups you played it, local),
                                opponent_model.py (fit and check the opponent model, local),
                                top_players.py (top players' regret next to yours; your opponent model on them;
                                planners compared against real results, local),

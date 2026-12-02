@@ -45,8 +45,9 @@ before each throw, which move to throw, and which hits to shield.
   simulator landed them first, so a fast move could knock out a Pokémon before its throw went
   off. Then both cooldowns reset, so both Pokémon act again on the next turn. Interrupting a long
   fast move early grants its user "free" turns; throwing on the turn it registers grants none.
-- Charged moves thrown on the same turn go in CMP order (higher attack first). A Pokémon knocked
-  out by the first one doesn't throw its own.
+- Charged moves thrown on the same turn go in CMP order: the higher Attack stat first, as the
+  Pokémon is, without a shadow's attack bonus or any buffs (equal is a coin flip). A Pokémon
+  knocked out by the first one doesn't throw its own.
 
 The results below were computed before the 2026-11-30 fix to the order of fast and charged moves,
 and haven't been rerun. The fix only changes a battle when a throw meets a fast move that would
@@ -926,7 +927,8 @@ point. How it does against you only your games can tell.
 What you and other top players do: when your charged move would knock out their Pokémon for sure
 (no shields left, not their last), keep fast moving until the last turn you can still throw first,
 banking energy for your next matchup while theirs goes down with their Pokémon. "First" counts
-charge move priority (CMP): when both throw on the same turn, the higher attack goes first, and a
+charge move priority (CMP): when both throw on the same turn, the higher Attack stat goes first
+(without shadow bonus or buffs), and a
 knocked-out Pokémon's move is canceled, so the player who wins CMP can wait until the very turn
 they could throw. The engine already resolved CMP that way (`Battle.wins_cmp`); no player used it.
 

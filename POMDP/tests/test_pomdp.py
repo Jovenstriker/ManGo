@@ -110,6 +110,26 @@ class BattleTests(unittest.TestCase):
         self.assertEqual(b.winner, 1)
         self.assertEqual(sum(e.kind == "charged" for e in b.log), 1)
 
+    def test_cmp_goes_by_attack_before_the_shadow_bonus_and_buffs(self):
+        # Cramorant has more Attack than Quagsire. Shadow Quagsire's 1.2x bonus counts for damage, not CMP.
+        cram, quag = mon("cramorant"), mon("quagsire_shadow")
+        self.assertGreater(quag.species.atk, cram.species.atk)
+        b = Battle([[cram], [quag]], seed=0)
+        self.assertTrue(b.wins_cmp(0))
+        quag.atk_stage, cram.atk_stage = 4, -4   # nor do buffs
+        self.assertTrue(b.wins_cmp(0))
+        cram.energy = quag.energy = 100
+        b.step([Scripted([CHARGED(0)]), Scripted([CHARGED(0)])])
+        first = next(e for e in b.log if e.kind == "charged")
+        self.assertEqual((first.side, first.info["cmp"], first.info["cmp_by"]), (0, "first", "attack"))
+        # A shadow against its regular form: the same Attack stat, so a coin flip.
+        b = Battle([[mon("quagsire")], [mon("quagsire_shadow")]], seed=0)
+        self.assertFalse(b.wins_cmp(0) or b.wins_cmp(1))
+        for side in b.sides:
+            side.mon.energy = 100
+        b.step([Scripted([CHARGED(0)]), Scripted([CHARGED(0)])])
+        self.assertEqual(next(e for e in b.log if e.kind == "charged").info["cmp_by"], "coin flip")
+
     def test_switch_timer(self):
         b = Battle([[mon("medicham"), mon("azumarill"), mon("registeel")], [mon("swampert")]], seed=0)
         b.step([Scripted([SWITCH(1)]), Scripted()])
@@ -476,19 +496,22 @@ class PlannerTests(unittest.TestCase):
         holder = _Holder(Heuristic("baiter", eps=0.0), b, 0)
         self.assertEqual(Heuristic("baiter", eps=0.0).act(b.view(0))[0], "charged")   # it would throw now
 
-        def energy_for(turn):   # Registeel's energy so its first throw is on that turn
-            return next(e for e in range(100) if (setattr(azu, "energy", e) or first_throw(b, 1)) == turn)
+        def energy_for(turn, them):   # their energy so their first throw is on that turn
+            return next(e for e in range(100) if (setattr(them, "energy", e) or first_throw(b, 1)) == turn)
 
-        azu.energy = energy_for(ready)
-        med.atk_stage, azu.atk_stage = 4, 0
-        self.assertTrue(b.wins_cmp(0))
+        azu.energy = energy_for(ready, azu)
+        self.assertTrue(b.wins_cmp(0))                     # Medicham has more Attack than Registeel
         self.assertEqual(holder.act(b.view(0)), FAST)      # the tie turn, and it wins CMP: hold
-        med.atk_stage, azu.atk_stage = 0, 4
+        # Swampert has more Attack than Medicham (Water Gun is a 1-turn move too).
+        b.sides[1].mons[0] = them = mon("swampert", fast="WATER_GUN")
+        them.hp = 1
+        them.energy = energy_for(ready, them)
         self.assertFalse(b.wins_cmp(0))
         self.assertFalse(holder.holds(move))               # it loses CMP: throw now
-        azu.energy = energy_for(ready + 1)
+        them.energy = energy_for(ready + 1, them)
         self.assertTrue(holder.holds(move))                # they're a turn short anyway: hold
-        azu.energy = energy_for(ready - 1)
+        b.sides[1].mons[0] = azu                           # Registeel again
+        azu.energy = energy_for(ready - 1, azu)
         self.assertFalse(holder.holds(move))               # they could throw first
         azu.energy = 0
         self.assertTrue(holder.holds(move))
@@ -811,13 +834,13 @@ class PlannerTests(unittest.TestCase):
     def test_pomcp_beats_random(self):
         rng = random.Random(7)
         score = 0.0
-        for g in range(6):
+        for g in range(10):   # 20 games: in 12, one game turning on a CMP tie moves it by 0.08
             teams = [prior.sample_team(rng), prior.sample_team(rng)]
             for mine, theirs in ((teams[0], teams[1]), (teams[1], teams[0])):
                 b = play(gd, [mine, theirs], [make_player("pomcp", gd, prior, g, rollouts=6),
                                               make_player("random", gd, prior, g)], seed=g)
                 score += {0: 1, -1: 0.5, 1: 0}[b.winner]
-        self.assertGreaterEqual(score / 12, 0.7)
+        self.assertGreaterEqual(score / 20, 0.7)
 
 
 mega = load("mega_great_league")

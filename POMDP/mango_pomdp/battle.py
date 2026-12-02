@@ -11,8 +11,8 @@ Each turn:
      (hence waiting) and predicting the throw from their counted energy.
   3. Fast moves register on their last turn (duration − 1 turns after they're used): damage to
      the opponent, energy to the user. A 1-turn move registers the turn it's used.
-  4. Charged moves go first, before any fast move landing that turn, in CMP order (higher attack
-     first, a coin flip if equal; the charged events say so: info "cmp", "cmp_by", "cmp_canceled"). A charged move interrupts every fast move in progress, including one the opponent
+  4. Charged moves go first, before any fast move landing that turn, in CMP order (the higher Attack
+     stat first, before any shadow bonus or buffs; a coin flip if equal; the charged events say so: info "cmp", "cmp_by", "cmp_canceled"). A charged move interrupts every fast move in progress, including one the opponent
      starts this same turn (the sneak ManGo counts), or one registering this turn: each lands
      right after the charged move, damage and energy, unless the charged move knocked its user
      out, which cancels it ("floating" fast moves in PvPoke's Battle.js). Then every cooldown
@@ -56,7 +56,7 @@ import random
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Protocol
 
-from .gamedata import MAX_ENERGY, MAX_STAGE, Move, Species, damage, stage_multiplier
+from .gamedata import MAX_ENERGY, MAX_STAGE, Move, Species, damage
 
 if TYPE_CHECKING:
     from .gamedata import GameData
@@ -471,12 +471,13 @@ class Battle:
 
     def wins_cmp(self, s: int) -> bool:
         """Whether side s's charged move goes first when both throw on the same turn (CMP: the
-        higher attack, buffs included). Equal attack is a coin flip, which nobody can count on."""
+        higher Attack stat, before any shadow bonus or buffs). Equal attack is a coin flip, which
+        nobody can count on."""
         return self._attack_stat(s) > self._attack_stat(1 - s)
 
     def _attack_stat(self, s: int) -> float:
-        mon = self.sides[s].mon
-        return mon.species.atk * stage_multiplier(mon.atk_stage)
+        """What CMP goes by: the Attack stat as it is, without the shadow bonus or buffs."""
+        return self.sides[s].mon.species.cmp_atk
 
     def _land_fast(self, s: int) -> None:
         side, foe = self.sides[s], self.sides[1 - s]

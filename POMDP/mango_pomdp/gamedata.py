@@ -3,7 +3,8 @@
     damage = floor(power × STAB × attack / defense × effectiveness × 0.5 × 1.3) + 1
 
 Attack and defense include buff stages ((4 + s) / 4 up, 4 / (4 − s) down) and the shadow
-multipliers, which the data files already fold into each shadow's stats.
+multipliers, which the data files already fold into each shadow's stats. Charge Move Priority
+goes by the Attack stat before both (`Species.cmp_atk`).
 
 One file per format, built by scripts/update_data.sh:
   great_league        PvPoke's Great League rankings (the default)
@@ -26,6 +27,7 @@ STAB = 1.2000000476837158203125
 SE, NVE, IMMUNE = 1.60000002384185791015625, 0.625, 0.390625
 MAX_ENERGY = 100
 MAX_STAGE = 4
+SHADOW_ATK = 1.2   # a shadow's attack bonus, as scripts/trim_data.py folds it into the data
 
 # Attacking type -> {defending type: multiplier}; anything missing is 1.
 _S, _N, _X = SE, NVE, IMMUNE
@@ -113,6 +115,11 @@ class Species:
     counters: tuple[str, ...] = field(default=())
     ability: str = ""                           # a form change: disguise, gulp_missile, hunger_switch
     form_moves: tuple[tuple[str, str], ...] = ()   # (move, the other form's version of it)
+
+    @property
+    def cmp_atk(self) -> float:
+        """The Attack stat before the shadow bonus (which `atk` includes): what CMP goes by."""
+        return round(self.atk / SHADOW_ATK, 3) if self.id.endswith("_shadow") else self.atk
 
     @property
     def weaknesses(self) -> frozenset[str]:

@@ -405,6 +405,29 @@ class PlannerTests(unittest.TestCase):
         b.sides[0].switch_timer = 10
         self.assertFalse(Planner(gd, prior, switch_at="any").may_switch(view))   # the timer still rules
 
+    def test_switches_have_their_own_bar(self):
+        from mango_pomdp.planner import Planner
+        self.assertEqual(Planner(gd, prior).z_switch, 1.0)   # by default the same bar as the rest
+        b = Battle([[mon("medicham"), mon("azumarill"), mon("registeel")], [mon("swampert"), mon("altaria")]], seed=0)
+        p = Planner(gd, prior, rollouts=2, z_switch=2.5, seed=1)
+        p.start(0)
+        p.observe(b.log)
+        bars = []
+
+        def best(view, cands, apply, default, first=False, incoming=None, zs=None):
+            bars.append(dict(zip(cands, zs)))
+            return cands[default]
+
+        p._best = best
+        b.pause = (0,)   # the pause after a charged move: switch free, or stay
+        p.pause_choice(b.view(0))
+        self.assertEqual(bars[-1], {SWITCH(1): 2.5, SWITCH(2): 2.5, WAIT: 1.0})
+        b.pause = ()
+        p.act(b.view(0))   # turn 0, a new matchup: switches weighed, and staying idle at the usual higher bar
+        bar = bars[-1]
+        self.assertEqual((bar[SWITCH(1)], bar[SWITCH(2)], bar[WAIT]), (2.5, 2.5, 3.0))
+        self.assertTrue(all(z == 1.0 for c, z in bar.items() if c[0] in ("fast", "charged", "farm")))
+
     def test_good_timing_holds_a_throw_until_their_fast_move_lands(self):
         from mango_pomdp.policies import Timed
         # Psycho Cut: 2 turns. Their Incinerate: 5 turns, already under way.

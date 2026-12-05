@@ -439,7 +439,8 @@ class Planner:
                  seed: int | None = None, oracle: tuple[TeamSpec, str] | None = None, name: str = "planner",
                  z: float = 1.0, margin_weight: float = 0.2, switch_at: str = "any",
                  rollout_catch: bool = True, timing: bool = True, z_extra: float = 3.0, farm: bool = True,
-                 endgame: bool = False, farm_rollouts: bool = True, hold: bool = True, mirror_eps: float = 0.0):
+                 endgame: bool = False, farm_rollouts: bool = True, hold: bool = True, mirror_eps: float = 0.0,
+                 z_switch: float | None = None):
         """`styles` are the opponents the belief weighs; "mirror" is one who plays like this
         planner's own default policy. With `endgame`, a 1v1 (one Pokémon left each) is played by
         the exact solver instead (_Endgame). With `farm_rollouts`, both sides in its rollouts farm
@@ -447,7 +448,9 @@ class Planner:
         knockout for extra farm when they can still throw first (_Holder, which counts CMP), and so
         does the planner itself whenever that's safe on every likely version of your side.
         `mirror_eps`: how often the "mirror" opponent in its rollouts chooses at random (_Noisy),
-        so it isn't certain of your exact reply."""
+        so it isn't certain of your exact reply. `z_switch`: how many standard errors a switch (or
+        a catch) must beat the default by, even at a key moment or in the pause (`z` by default);
+        a noisy dozen rollouts otherwise switches into a bad matchup now and then."""
         self.mirror_eps = mirror_eps
         self.farm_rollouts, self.hold = farm_rollouts, hold
         if switch_at not in SWITCH_AT:
@@ -462,6 +465,7 @@ class Planner:
         self.timing = timing
         self.default = self._ours(seed)
         self.z, self.z_extra, self.margin_weight = z, z_extra, margin_weight
+        self.z_switch = z if z_switch is None else z_switch
         self.rng = random.Random(seed)
         self.oracle = oracle
         self.name = name
@@ -584,6 +588,7 @@ class Planner:
         if default not in cands:
             cands.append(default)
             zs.append(self.z)
+        zs = [max(z, self.z_switch) if c[0] in ("switch", "catch") else z for c, z in zip(cands, zs)]
         best = self._best(view, cands, lambda b, a, ctrls: None, cands.index(default), first=True, zs=zs)
         return WAIT if best[0] == "catch" else FAST if best[0] == "farm" else best
 
@@ -596,7 +601,8 @@ class Planner:
         default = self.default.act(view)
         if default not in cands:
             default = WAIT
-        return self._best(view, cands, lambda b, a, ctrls: None, cands.index(default), first=True)
+        zs = [self.z_switch if c[0] == "switch" else self.z for c in cands]
+        return self._best(view, cands, lambda b, a, ctrls: None, cands.index(default), first=True, zs=zs)
 
     def shield(self, view: View, move: Move) -> bool:
         """Blind, as you decide it: `move` (the one really coming) only says what they paid. Each

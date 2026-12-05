@@ -408,6 +408,7 @@ class PlannerTests(unittest.TestCase):
     def test_switches_have_their_own_bar(self):
         from mango_pomdp.planner import Planner
         self.assertEqual(Planner(gd, prior).z_switch, 1.0)   # by default the same bar as the rest
+        self.assertEqual(make_player("pomcp-list-both-all:z_switch=2", gd, prior, 1, rollouts=2, teams=[]).z_switch, 2.0)
         b = Battle([[mon("medicham"), mon("azumarill"), mon("registeel")], [mon("swampert"), mon("altaria")]], seed=0)
         p = Planner(gd, prior, rollouts=2, z_switch=2.5, seed=1)
         p.start(0)

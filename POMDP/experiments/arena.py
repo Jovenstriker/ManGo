@@ -91,6 +91,8 @@ OPPONENTS = {
     "planner-list-mirror-20": "The same, but not sure of your exact reply (20% random): you play well by the situation, no type",
     "pomcp-list-both": "Search tree over its decisions and your charged-move ones (throws, shields blind): no guess at how you play",
     "pomcp-list-both-all": "The same, and your switches and picks after a faint are in its search too",
+    "pomcp-list-both-all:z_switch=2": "The same, but it switches only when its rollouts clearly favor it "
+                                      "(2 standard errors, not 1): fewer switches into a bad matchup",
     "equilibrium-list": "Each turn solved as a game against your best reply; no guess at how you play; shields blind",
     "planner-list-mixed": "Rollout planner, top teams, weighs five opponent styles",
     "pomcp-list-mixed": "POMCP: the same, with a search tree over its later decisions",

@@ -1416,6 +1416,34 @@ and the bot at 48 rollouts:
   the ones they lost.
 - No sign of the player learning to beat it: 4 wins in the first 11 games, 5 in the last 11.
 - The games came about 75 seconds apart, so turn by turn wasn't much slower than the game.
+- These games were under the old CMP rule (shadow bonus and buffs counted). It settled 10 same-turn
+  throws differently from the real game, every one for the bot (its Shadow Ninetales and Shadow
+  Quagsire, and Thievul lowering the player's Attack), 8 of them knocking the player's Pokémon out
+  before its own throw went off. The bot in the player's seat lost those ties too, but it knew the
+  rule; the player was planning by the real one.
+
+The next 16 games, under the corrected rule (same team, same bot): the player 11 / 16 = 0.688, the
+bot in the player's seat 7.65 / 16 = 0.478, a difference of +0.209 ± 0.114. Whether the player
+learned the bot or the first games were held down by the rule, 38 games can't tell apart.
+
+The bot's odd choices (ones most fresh copies of it wouldn't make: at most 1 of 8, replaying the
+same game) came about as often before the changes as after: 2.5 a game in the first 23 games with
+the code of the time, 1.5 a game in 4 later ones. Most are switches, or staying in, at the moments
+where a switch had only to beat the default by one standard error of a few dozen rollouts.
+
+### Fewer bad switches, more rollouts
+
+`pomcp-list-both-all` against itself as the arena ran it (48 rollouts, switches at one standard
+error), 100 of the round robin's team pairs from both seats:
+
+| Changed | Score | Thinking per decision |
+|---|---|---|
+| Switches need 2 standard errors (`:z_switch=2`) | 0.578 ± 0.030 | 0.28 s (0.26 s before) |
+| 96 rollouts | 0.605 ± 0.033 | 0.52 s |
+| Both | 0.613 ± 0.032 | 0.56 s |
+
+The stricter bar costs nothing; 96 rollouts doubles the thinking. The arena offers both:
+`pomcp-list-both-all:z_switch=2` in the opponents, and 96 rollouts.
 
 ## Layout
 

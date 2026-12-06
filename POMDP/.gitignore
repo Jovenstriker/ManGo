@@ -2,3 +2,5 @@ __pycache__/
 *.pyc
 # Local only: anything with recording names or parsed from your battle reports.
 data/local/
+# The built browser arena (python3 -m experiments.build_web): generated from the code and data here.
+web/dist/

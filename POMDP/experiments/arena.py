@@ -965,6 +965,8 @@ def print_record(path: Path = LOG) -> None:
 # The web server -------------------------------------------------------------------------------
 
 class Arena:
+    game_class = Game   # what `new` starts: arena_web swaps in a game the browser drives without threads
+
     def __init__(self, gd, prior, log: Path | None = LOG, battles: Path | None = BATTLES):
         self.gd, self.prior, self.log, self.battles = gd, prior, log, battles
         self.game: Game | None = None
@@ -1018,7 +1020,7 @@ class Arena:
             spec = listed_team(gd, gd.teams[mine].spec, msg["team"])
         else:
             spec = custom_spec(gd, gd.teams[mine].spec, msg["moves"]) if msg.get("moves") else None
-        game = Game(gd, self.prior, mine, theirs, lead=lead, opponent=opponent, rollouts=rollouts, spec=spec,
+        game = self.game_class(gd, self.prior, mine, theirs, lead=lead, opponent=opponent, rollouts=rollouts, spec=spec,
                     mode=msg.get("mode") or "turns",
                     step_secs=None if step in (None, "step") else min(3.0, max(0.0, float(step))),
                     speed=min(2.0, max(0.1, float(msg.get("speed") or 1.0))),

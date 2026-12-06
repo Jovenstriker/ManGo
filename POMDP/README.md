@@ -1445,6 +1445,25 @@ error), 100 of the round robin's team pairs from both seats:
 The stricter bar costs nothing; 96 rollouts doubles the thinking. The arena offers both:
 `pomcp-list-both-all:z_switch=2` in the opponents, and 96 rollouts.
 
+### On a website, with no server
+
+`python3 -m experiments.build_web` builds the arena as a static site in `web/dist` (git-ignored),
+for any static host (GitHub Pages, Netlify and the like): the same page, with only
+`pomcp-list-both-all` as the opponent. The bot runs in the visitor's browser: Python in WebAssembly
+(Pyodide 0.29.5, loaded from jsDelivr, about 12 MB on the first visit), in a Web Worker so the page
+stays responsive while it thinks. Nothing about a battle leaves the browser, and the record is kept in
+the browser's storage. The data has only PvPoke's top teams, none of your recorded ones.
+
+- **No threads in a browser.** The server's game waits for your press in its own thread; the engine
+  asks for your shield or pick in the middle of a turn. `experiments.arena_web` plays each turn on a
+  copy of the battle instead: when it needs a choice you haven't made, it drops the copy and plays the
+  turn again from the start once you answer, giving the bot's choices again rather than recomputing
+  them. A test checks that the battles it plays match the same answers played straight through.
+- **Thinking time** in the browser, per bot decision: about 0.3 s at 12 rollouts and 0.8 s at 48
+  (Pyodide in Node on this Mac), roughly twice the server's.
+
+To try it locally: `python3 -m http.server -d web/dist 8229`, then open `http://127.0.0.1:8229`.
+
 ## Layout
 
     data/great_league.json     PvPoke's top 200 Great League Pokémon (stats, types, move usage, counters) and their moves,

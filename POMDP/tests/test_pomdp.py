@@ -1664,6 +1664,66 @@ class ArenaTests(unittest.TestCase):
         self.assertTrue(any(m["k"] == "fast" and m["s"] == 0 and m["t1"] > m["t0"] for m in st["marks"]))
 
 
+class _Replayed:
+    """Gives a list of answers back in order. For your side, it skips the questions WebGame answers
+    itself (a shield when Disguise takes the hit, a pick with one Pokémon left)."""
+
+    def __init__(self, answers, yours=False):
+        self.answers, self.k, self.yours = answers, 0, yours
+
+    def _next(self):
+        self.k += 1
+        return self.answers[self.k - 1]
+
+    def act(self, view):
+        return self._next()
+
+    def shield(self, view, move):
+        return False if self.yours and view.mon.form == "disguised" else self._next()
+
+    def replace(self, view):
+        bench = view.me.bench()
+        return bench[0] if self.yours and len(bench) == 1 else self._next()
+
+
+class WebArenaTests(unittest.TestCase):
+    """The arena run by a browser (experiments.arena_web): no threads, and a turn played again from
+    a copy once you've answered what the engine asked in the middle of it."""
+
+    def setUp(self):
+        gamedata.use("mega_great_league")
+
+    def tearDown(self):
+        gamedata.use("great_league")
+
+    def test_turns_played_again_give_the_battle_played_straight_through(self):
+        import tempfile
+        from pathlib import Path
+        from experiments.arena_web import OPPONENT, WebArena, play_scripted
+        arena = WebArena(Path(tempfile.mkdtemp()) / "games.jsonl")
+        setup = arena.setup([])
+        self.assertEqual([o["value"] for o in setup["opponents"]], [OPPONENT])
+        self.assertEqual((setup["mine"], setup["faced"]), ([], []))   # none of your recorded teams
+        for mode, seed in (("turns", 1), ("realtime", 2)):
+            s = play_scripted(arena, {"you": setup["pvpoke"][3]["value"], "them": "random-pvpoke", "mode": mode,
+                                      "rollouts": 2, "opponent": "baiter"}, seed=seed, trace=True)
+            self.assertEqual(s["phase"], "over", s.get("error"))
+            game = arena.game
+            self.assertEqual(game.opponent, OPPONENT)   # whatever the page asks for
+            yours = [a for answers, _ in game.trace for a in answers]
+            bots = [a for _, calls in game.trace for a in calls]
+            self.assertTrue(any(isinstance(a, bool) for a in yours))   # a shield: the bot's move that turn was given again
+            mine, theirs = _Replayed(yours, yours=True), _Replayed(bots)
+            b = Battle([build_team(mega, game.ours), build_team(mega, list(mega.teams[game.theirs].spec))], seed=game.seed)
+            b.play([mine, theirs])
+            done = game.committed
+            self.assertEqual((b.winner, b.turn, b.clock), (done.winner, done.turn, done.clock))
+            self.assertEqual([[(m.hp, m.energy) for m in side.mons] for side in b.sides],
+                             [[(m.hp, m.energy) for m in side.mons] for side in done.sides])
+            self.assertEqual((mine.k, theirs.k), (len(yours), len(bots)))
+        self.assertEqual(arena.setup(arena.rows())["bots"][0]["games"], 2)
+
+
 class RecordedBattleTests(unittest.TestCase):
     """Habits from a made-up Battle Turns folder (the real one stays local)."""
 

@@ -9,10 +9,18 @@
 
     python3 -m experiments.build_web
     python3 -m http.server -d web/dist 8229      # then open http://127.0.0.1:8229
+    python3 -m experiments.build_web --publish   # and commit web/dist to the gh-pages branch and push it
+
+--publish puts the site on GitHub Pages (Settings > Pages > Deploy from a branch: gh-pages, root). It makes the
+commit from web/dist alone, with a separate index, so the branch checked out here is never touched.
 """
 from __future__ import annotations
 
 import json
+import os
+import subprocess
+import sys
+import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -59,14 +67,41 @@ def bundle() -> str:
            f"self.ARENA_FILES = {json.dumps(files)};\n"
 
 
+def git(*args, cwd=ROOT, env=None) -> str:
+    return subprocess.run(["git", *args], cwd=cwd, env=env, check=True, capture_output=True, text=True).stdout.strip()
+
+
+def publish(branch: str = "gh-pages"):
+    """Commits web/dist as the whole of `branch` (on top of its last commit, if any) and pushes it."""
+    head = git("rev-parse", "--short", "HEAD")
+    with tempfile.TemporaryDirectory() as tmp:
+        env = {**os.environ, "GIT_INDEX_FILE": str(Path(tmp) / "index")}
+        git("--work-tree", str(OUT), "add", "-A", "-f", ".", cwd=OUT, env=env)
+        tree = git("write-tree", env=env)
+    remote = git("ls-remote", "origin", f"refs/heads/{branch}").split()
+    parent = []
+    if remote:
+        git("fetch", "-q", "origin", branch)
+        if git("rev-parse", f"{remote[0]}^{{tree}}") == tree:
+            print(f"{branch} already has this build")
+            return
+        parent = ["-p", remote[0]]
+    commit = git("commit-tree", tree, *parent, "-m", f"The browser arena, built from {head}")
+    git("push", "-q", "origin", f"{commit}:refs/heads/{branch}")
+    print(f"pushed {commit[:7]} to {branch}")
+
+
 def main():
     OUT.mkdir(parents=True, exist_ok=True)
     built = {"index.html": page(), "bundle.js": bundle(),
-             "engine.js": (ROOT / "web" / "engine.js").read_text(), "shim.js": (ROOT / "web" / "shim.js").read_text()}
+             "engine.js": (ROOT / "web" / "engine.js").read_text(), "shim.js": (ROOT / "web" / "shim.js").read_text(),
+             ".nojekyll": ""}   # GitHub Pages serves the files as they are
     for name, text in built.items():
         (OUT / name).write_text(text)
         print(f"{name:11s} {len(text.encode()) / 1024:7.1f} KB")
     print(f"-> {OUT}")
+    if "--publish" in sys.argv[1:]:
+        publish()
 
 
 if __name__ == "__main__":

@@ -1464,6 +1464,10 @@ the browser's storage. The data has only PvPoke's top teams, none of your record
 
 To try it locally: `python3 -m http.server -d web/dist 8229`, then open `http://127.0.0.1:8229`.
 
+It is online at https://jovenstriker.github.io/ManGo/ (GitHub Pages, from the `gh-pages` branch).
+`python3 -m experiments.build_web --publish` builds it and pushes the build to that branch, made from
+`web/dist` alone so the branch checked out here is untouched; the page updates a minute or so later.
+
 ## Layout
 
     data/great_league.json     PvPoke's top 200 Great League Pokémon (stats, types, move usage, counters) and their moves,

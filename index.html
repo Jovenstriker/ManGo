@@ -62,6 +62,8 @@ table.record tr.rnone td { color: var(--muted); }
 .buffs { font-size: 12px; color: var(--warn); }
 .spacer { flex: 1; }
 .dots { display: flex; gap: 4px; align-items: center; }
+.counts { display: flex; gap: 12px; margin-left: auto; }   /* wraps as one, kept to the right */
+.count { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; color: var(--muted); white-space: nowrap; }
 .dot { width: 12px; height: 12px; border-radius: 50%; border: 2px solid currentColor; }
 .dot.on { background: currentColor; }
 .shields { color: #b7c7ff; }
@@ -121,7 +123,7 @@ table.record tr.rnone td { color: var(--muted); }
 .cbtn.queued { outline: 3px solid var(--warn); outline-offset: 1px; }
 .cbtn:disabled { cursor: default; }
 .cbtn .x2 { position: absolute; top: 4px; right: 8px; font-size: 11px; font-weight: 800; color: var(--warn); }
-.lower { display: grid; grid-template-columns: 1fr 1fr auto; gap: 8px; align-items: stretch; }
+.lower { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; align-items: stretch; }
 .sbtn { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 7px 8px; text-align: left; position: relative; overflow: hidden; }
 .sbtn .nm { font-weight: 700; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sbtn .mini { height: 4px; background: #0b0f18; border-radius: 2px; margin-top: 5px; overflow: hidden; }
@@ -129,8 +131,8 @@ table.record tr.rnone td { color: var(--muted); }
 .sbtn .tm { position: absolute; right: 7px; top: 6px; font-size: 11px; color: var(--warn); font-variant-numeric: tabular-nums; }
 .sbtn:disabled { opacity: .5; cursor: default; }
 .sbtn.queued { outline: 3px solid var(--warn); }
-.auto { border-radius: 12px; border: 1px solid var(--line); background: var(--panel); padding: 0 12px; font-weight: 700; font-size: 12px; }
-.auto.on { background: color-mix(in srgb, var(--you) 30%, var(--panel)); border-color: var(--you); }
+.sbtn.free { border-color: var(--good); box-shadow: inset 0 0 0 1px var(--good); }
+.sbtn.free .tm { color: var(--good); font-weight: 700; }
 .keys { color: var(--muted); font-size: 11px; text-align: center; }
 .lockdim { opacity: .4; pointer-events: none; }
 .acts { display: grid; grid-template-columns: 2fr 1fr; gap: 10px; }
@@ -197,8 +199,9 @@ table.record tr.rnone td { color: var(--muted); }
 .mhead { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .field .shadow-box { margin: 0; text-transform: none; letter-spacing: normal; display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: var(--muted); white-space: nowrap; cursor: pointer; }
 .field .shadow-box input { width: 16px; height: 16px; margin: 0; accent-color: #a855f7; }
-.mrow .msel { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
-.mrow select { width: 100%; min-width: 0; background: var(--panel-2); border: 1px solid var(--line); border-radius: 8px; padding: 6px 4px; font-size: 12px; }
+.mrow .msel { display: grid; gap: 6px; }   /* one move a line: room for its type and energy */
+.mrow select { width: 100%; min-width: 0; background: var(--panel-2); border: 1px solid var(--line); border-radius: 8px; padding: 6px 6px; font-size: 13px; }
+.mrow .msel select { border-left: 5px solid var(--t, var(--line)); }   /* the move's type color */
 .linkbtn { background: none; border: 0; color: var(--accent); font-size: 12px; padding: 6px 0 0; text-decoration: underline; cursor: pointer; }
 
 /* Modals --------------------------------------------------------------------------------- */
@@ -243,20 +246,16 @@ pre.timeline { background: #0b0f18; border-radius: 10px; padding: 10px; font-siz
         <div class="field"><label for="pace">Pace</label>
           <select id="pace">
             <option value="turns:0.4">Turn by turn</option>
-            <option value="turns:0.8">Turn by turn, slower</option>
-            <option value="turns:step">Turn by turn, step every turn</option>
             <option value="rt:1">Real time</option>
-            <option value="rt:0.5">Real time, half speed</option>
-            <option value="rt:0.25">Real time, quarter speed</option>
           </select></div>
       </div>
       <div class="note" id="pace-note" style="margin-top:-6px; font-size:12px; color:var(--muted)"></div>
       <div class="field"><label for="them">Their team</label><select id="them"></select>
         <div class="note">Hidden until each one comes in, as in the game.</div></div>
-      <div class="field"><label for="opponent">Opponent</label><select id="opponent"></select>
+      <div class="field" style="display:none"><label for="opponent">Opponent</label><select id="opponent"></select>
         <div class="note" id="opp-record"></div></div>
       <div class="field"><label for="rollouts">Opponent thinking</label>
-        <select id="rollouts"><option value="12">12 rollouts</option><option value="48">48 rollouts</option><option value="96">96 rollouts</option></select></div>
+        <select id="rollouts"><option value="12">12 rollouts</option><option value="48" selected>48 rollouts</option><option value="96">96 rollouts</option></select></div>
       <label class="check"><input type="checkbox" id="info" checked>
         <span>ManGo info<small>Their energy counted from their moves, and the damage each move would do.</small></span></label>
       <label class="check"><input type="checkbox" id="coach">
@@ -272,7 +271,7 @@ pre.timeline { background: #0b0f18; border-radius: 10px; padding: 10px; font-siz
       </div>
     </div>
     <p class="help">Turn by turn: F (or tap the field) fast move, W wait a turn, 1 and 2 throw charged moves,
-      S and D switch, Enter steps a locked turn. Real time: Space for a fast move, A toggles auto attack, P pauses.
+      S and D switch, Enter steps a locked turn. Real time: Space (or tap) for each fast move, P pauses.
       Y and N answer the shield prompt.</p>
   </section>
 
@@ -293,7 +292,7 @@ pre.timeline { background: #0b0f18; border-radius: 10px; padding: 10px; font-siz
       <div class="head">
         <span class="mon-name" id="foe-name">—</span><span class="types" id="foe-types"></span>
         <span class="buffs" id="foe-buffs"></span><span class="spacer"></span>
-        <span class="dots shields" id="foe-shields"></span><span class="dots balls" id="foe-balls"></span>
+        <span class="counts"><span class="count">Shields <span class="dots shields" id="foe-shields"></span></span><span class="count">Pokémon left <span class="dots balls" id="foe-balls"></span></span></span>
       </div>
       <div class="hpbar"><div class="hpfill" id="foe-hp"></div><span class="hptext" id="foe-hp-text"></span></div>
       <div class="meta"><span id="foe-energy"></span><span id="foe-moves"></span></div>
@@ -316,7 +315,7 @@ pre.timeline { background: #0b0f18; border-radius: 10px; padding: 10px; font-siz
       <div class="head">
         <span class="mon-name" id="me-name">—</span><span class="types" id="me-types"></span>
         <span class="buffs" id="me-buffs"></span><span class="spacer"></span>
-        <span class="dots shields" id="me-shields"></span>
+        <span class="counts"><span class="count">Shields <span class="dots shields" id="me-shields"></span></span></span>
       </div>
       <div class="hpbar"><div class="hpfill" id="me-hp"></div><span class="hptext" id="me-hp-text"></span></div>
       <div class="energy" id="me-energy"><div class="fill" id="me-energy-fill"></div></div>
@@ -331,7 +330,6 @@ pre.timeline { background: #0b0f18; border-radius: 10px; padding: 10px; font-siz
     <div class="charged" id="charged"></div>
     <div class="lower" id="lower">
       <div id="bench" style="display:contents"></div>
-      <button class="auto on" id="auto">AUTO</button>
     </div>
     <div class="keys" id="keys"></div>
   </section>
@@ -446,10 +444,11 @@ function teamSpec(value) {
   for (const k of ["mine", "pvpoke", "faced"]) { const t = setup[k].find((x) => x.value === value); if (t) return t.spec; }
   return [];
 }
-function moveOption(sel, id, fast) {
-  const m = setup.moves[id];
-  option(sel, id, fast ? `${m.name} · ${m.turns}t +${m.gain}` : `${m.name} · ${m.energy}`);
+function moveOption(sel, id, fast) {   // "Peck · Flying · 2 turns · +8 energy", "Dive · Water · 40 energy"
+  const m = setup.moves[id], type = m.type[0].toUpperCase() + m.type.slice(1);
+  option(sel, id, `${m.name} · ${type} · ` + (fast ? `${m.turns} turn${m.turns > 1 ? "s" : ""} · +${m.gain} energy` : `${m.energy} energy`));
 }
+function tint(sel) { const m = setup.moves[sel.value]; sel.style.setProperty("--t", (m && TYPE[m.type]) || "var(--line)"); }
 function fillMoves() {
   const ed = $("#moves-editor"), team = $("#you").value, own = team === OWN;
   ed.innerHTML = "";
@@ -490,11 +489,13 @@ function fillMoves() {
     sp.charged.forEach((m) => { moveOption(c1, m); moveOption(c2, m); });
     option(c2, "", "No second move");
     f.value = f0; c1.value = cs[0]; c2.value = cs[1] || "";
+    const retint = () => [f, c1, c2].forEach(tint);
+    retint();
     const distinct = (changed, other) => {   // two different charged moves
       if (changed.value && changed.value === other.value) other.value = sp.charged.find((m) => m !== changed.value) || "";
-      saveMoves();
+      retint(); saveMoves();
     };
-    f.onchange = saveMoves; c1.onchange = () => distinct(c1, c2); c2.onchange = () => distinct(c2, c1);
+    f.onchange = () => { retint(); saveMoves(); }; c1.onchange = () => distinct(c1, c2); c2.onchange = () => distinct(c2, c1);
     sels.append(f, c1, c2); row.append(sels); ed.append(row);
   });
   const dex = spec.map(([sid]) => setup.species[sid].dex);
@@ -654,17 +655,18 @@ function render(s) {
   $("#clock").textContent = fmtClock(s.left);
   $("#opp").textContent = (turns ? `turn ${s.turn} · ` : "") + `vs ${s.opponent}`;
   $("#opp").title = s.opponent_note || "";
-  for (const id of ["#speed", "#pause", "#auto"]) $(id).classList.toggle("hidden", turns);
+  for (const id of ["#speed", "#pause"]) $(id).classList.toggle("hidden", turns);
   $("#forfeit").classList.toggle("hidden", !["countdown", "play"].includes(s.phase));
   $("#acts").classList.toggle("hidden", !turns);
   for (const id of ["#acts", "#charged", "#lower"]) $(id).classList.toggle("lockdim", turns && !act);
   const pausing = !!s.me.pause && turns && act;   // the pause after a charged move: a free switch, or stay
+  const freeNow = !!s.me.pause && !turns && s.phase === "play" && !s.prompt;   // the same pause in real time
   $("#keys").textContent = pausing ? "Free switch: S D switch · W or F stay in"
+    : freeNow ? "Free switch now: S D switch"
     : turns ? "F fast · W wait · 1 2 charged · S D switch · Enter next turn"
-    : "Space fast · A auto · 1 2 charged · S D switch · P pause";
+    : "Space fast · 1 2 charged · S D switch · P pause";
   $("#pause").textContent = s.paused ? "▶" : "❚❚";
   if (document.activeElement !== $("#speed")) $("#speed").value = String(s.speed);
-  $("#auto").classList.toggle("on", s.auto);
 
   // Them
   const foe = s.foe;
@@ -738,8 +740,10 @@ function render(s) {
     nm.append(spriteFor("bench", m.id, m.dex, "sp-sm"), el("span", null, m.name));
     b.append(nm);
     const mini = el("div", "mini"), f = el("div"); f.style.width = (m.hp / m.max * 100) + "%"; mini.append(f); b.append(mini);
-    b.append(el("div", "tm", m.hp === 0 ? "fainted" : me.switch > 0 ? fmtClock(me.switch) : ["S", "D"][k]));
+    const free = (pausing || freeNow) && m.hp > 0 && me.switch === 0;
+    b.append(el("div", "tm", m.hp === 0 ? "fainted" : me.switch > 0 ? fmtClock(me.switch) : (free ? "free · " : "") + ["S", "D"][k]));
     b.disabled = m.hp === 0 || me.switch > 0 || !act;
+    b.classList.toggle("free", free && !b.disabled);
     b.onpointerdown = (e) => { e.preventDefault(); switchTo(k); };
     bench.append(b);
   });
@@ -765,6 +769,7 @@ function render(s) {
       statusCls = "locked";
     }
   }
+  if (freeNow) { status = "Free switch: tap a Pokémon below now, or keep going"; statusCls = "go"; }
   $("#status").textContent = status;
   $("#status").className = "status " + statusCls;
   $("#next").classList.toggle("hidden", !(turns && s.waiting_next));
@@ -783,7 +788,7 @@ function render(s) {
   if (seenBanner === -1) seenBanner = lastCharged ? lastCharged.id : -2;
   if (lastCharged && lastCharged.id > seenBanner) { banner(lastCharged); seenBanner = lastCharged.id; }
   $("#hint").textContent = s.hint ? `Coach: ${s.hint}` : "";
-  $("#tap").textContent = turns ? "" : s.phase === "countdown" ? "Get ready…" : s.auto ? "Auto attack on · tap or Space for one more" : "Tap here (or Space) for a fast move";
+  $("#tap").textContent = turns ? "" : s.phase === "countdown" ? "Get ready…" : "Tap here (or Space) for a fast move";
   let center = $("#field .center-msg");
   const msg = s.phase === "countdown" ? "Ready…" : s.paused ? "Paused · tap to resume" : "";
   if (msg && !center) {
@@ -979,7 +984,6 @@ function answerShield(on) { if (S.prompt && S.prompt.kind === "shield") { answer
 function answerReplace(k) { if (S.prompt && S.prompt.kind === "replace" && S.prompt.options[k]) { answered(); press({ do: "replace", i: S.prompt.options[k].i }); } }
 
 $("#field").addEventListener("pointerdown", (e) => { e.preventDefault(); fast(); });
-$("#auto").onclick = () => press({ do: "auto", on: !S.auto });
 $("#fastbtn").onclick = (e) => { e.stopPropagation(); fast(); };
 $("#waitbtn").onclick = waitTurn;
 $("#next").addEventListener("pointerdown", (e) => { e.stopPropagation(); e.preventDefault(); nextTurn(); });
@@ -1018,7 +1022,6 @@ document.addEventListener("keydown", (e) => {
   else if (k === " " || k === "f") { e.preventDefault(); fast(); }
   else if (k === "1" || k === "2" || k === "j" || k === "k") throwCharged({ 1: 0, j: 0, 2: 1, k: 1 }[k]);
   else if (k === "s" || k === "d") switchTo(k === "s" ? 0 : 1);
-  else if (k === "a") press({ do: "auto", on: !S.auto });
   else if (k === "p") press({ do: "pause", on: !S.paused });
 });
 

@@ -19,6 +19,8 @@ Bot names are those of mango_pomdp.match, plus:
   name#N                     that bot with N rollouts instead of the run's (for matching compute)
   planner-list-old           planner-list before farming down and holding knockouts in its rollouts
   planner-list-mirror-eN     the mirror bot, its model of you choosing at random N% of the time
+  planner-list-mirror-20-noend  planner-list-mirror-20 without the exact 1v1 endgame: the rollout
+                             partner of pomcp-list-one-blind, differing from it only in the tree
   quantal-list-l<λ>[-a<z>][-e<%>][-s<%>][-g]  the quantal-response bot (see make)
   pomcp-list-mirror-20       POMCP with one tree, over its own decisions, and the 20% mirror model
                              of you; it shields knowing which move is coming, like the planners
@@ -70,6 +72,9 @@ def make(name, gd, prior, seed, rollouts, teams):
                            lam=float(opts["l"]), anchor=float(opts["a"]) if "a" in opts else None,
                            play_eps=int(opts["e"]) / 100 if "e" in opts else 0.1,
                            play_eps_self=int(opts["s"]) / 100 if "s" in opts else None, endgame="g" in opts)
+    if base == "planner-list-mirror-20-noend":
+        return Planner(gd, TeamListPrior(gd, teams, fallback=prior), rollouts=rollouts, styles=("mirror",),
+                       endgame=False, seed=seed, name=name, mirror_eps=0.2)
     if base.startswith("planner-list-mirror-e"):
         return Planner(gd, TeamListPrior(gd, teams, fallback=prior), rollouts=rollouts, styles=("mirror",),
                        endgame=True, seed=seed, name=name, mirror_eps=int(base.rsplit("-e", 1)[1]) / 100)

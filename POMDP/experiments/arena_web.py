@@ -1,4 +1,4 @@
-"""The arena, run by a browser instead of a server: no threads, and only `pomcp-list-both-all`.
+"""The arena, run by a browser instead of a server: no threads, and only `pomcp-list-both-all:z_switch=2`.
 
 `arena.Game` plays a battle in its own thread, and the engine asks it for your choices in the
 middle of a turn (an action, a shield when they throw, a pick after a faint), so it waits there for
@@ -31,7 +31,8 @@ from mango_pomdp import gamedata
 from mango_pomdp.battle import FAST, WAIT, Battle, View
 from mango_pomdp.team_prior import TeamPrior, build_team
 
-OPPONENT = "pomcp-list-both-all"
+# The bot of the author's human evaluation: two trees, switches only at 2 standard errors.
+OPPONENT = "pomcp-list-both-all:z_switch=2"
 
 
 class NeedInput(Exception):

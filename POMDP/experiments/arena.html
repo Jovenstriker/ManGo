@@ -258,7 +258,7 @@ pre.timeline { background: #0b0f18; border-radius: 10px; padding: 10px; font-siz
       <div class="field"><label for="opponent">Opponent</label><select id="opponent"></select>
         <div class="note" id="opp-record"></div></div>
       <div class="field"><label for="rollouts">Opponent thinking</label>
-        <select id="rollouts"><option value="12">12 rollouts</option><option value="48">48 rollouts</option><option value="96">96 rollouts</option></select></div>
+        <select id="rollouts"><option value="12">12 rollouts</option><option value="48" selected>48 rollouts</option><option value="96">96 rollouts</option></select></div>
       <label class="check"><input type="checkbox" id="info" checked>
         <span>ManGo info<small>Their energy counted from their moves, and the damage each move would do.</small></span></label>
       <label class="check"><input type="checkbox" id="coach">
@@ -536,6 +536,7 @@ async function loadSetup() {
   group(them, "Teams you faced", setup.faced); group(them, "PvPoke top teams", setup.pvpoke);
   for (const o of setup.opponents) option(opp, o.value, `${o.value} — ${o.text}`);
   const form = store.get("form") || {};
+  if (form.v !== 2) delete form.rollouts;   // saved before 48 rollouts became the default: start there
   const restore = (id) => {
     const e = document.getElementById(id), v = form[id];
     if (!e || v === undefined || !e.closest("#setup")) return;
@@ -599,6 +600,7 @@ function paceNote() {
 function readSettings() {
   const form = {};
   document.querySelectorAll("#setup select[id], #setup input[id]").forEach((e) => { form[e.id] = e.type === "checkbox" ? e.checked : e.value; });
+  form.v = 2;
   store.set("form", form);
   const [kind, value] = $("#pace").value.split(":");
   return {

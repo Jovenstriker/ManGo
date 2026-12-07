@@ -1263,11 +1263,9 @@ class ArenaTests(unittest.TestCase):
         g = self.game()
         g.battle = Battle([build_team(mega, g.ours), build_team(mega, list(mega.teams[g.theirs].spec))], seed=1)
         view = g.battle.view(0)
-        self.assertEqual(g.act(view), WAIT)            # nothing pressed: idle
-        g.press({"do": "fast"})
-        self.assertEqual(g.act(view), FAST)
+        self.assertEqual(g.act(view), FAST)            # nothing pressed: auto attack, a fast move
         g.press({"do": "charged", "i": 0})             # no energy yet: dropped
-        self.assertEqual(g.act(view), WAIT)
+        self.assertEqual(g.act(view), FAST)
         view.mon.energy = 100
         g.press({"do": "charged", "i": 1})
         self.assertEqual(g.act(view), CHARGED(1))
@@ -1275,7 +1273,7 @@ class ArenaTests(unittest.TestCase):
         self.assertEqual(g.act(view), SWITCH(2))
         g.battle.sides[0].switch_timer = 10
         g.press({"do": "switch", "i": 1})               # the switch timer isn't ready
-        self.assertEqual(g.act(view), WAIT)
+        self.assertEqual(g.act(view), FAST)
 
     def test_a_finished_battle_is_saved_and_replays_exactly(self):
         import tempfile

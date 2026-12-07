@@ -1263,8 +1263,6 @@ class ArenaTests(unittest.TestCase):
         g = self.game()
         g.battle = Battle([build_team(mega, g.ours), build_team(mega, list(mega.teams[g.theirs].spec))], seed=1)
         view = g.battle.view(0)
-        self.assertEqual(g.act(view), FAST)            # auto attack is on to start
-        g.press({"do": "auto", "on": False})
         self.assertEqual(g.act(view), WAIT)            # nothing pressed: idle
         g.press({"do": "fast"})
         self.assertEqual(g.act(view), FAST)

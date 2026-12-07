@@ -1330,8 +1330,8 @@ turn they register, charged moves, shields, switches and faints, and any fast mo
 - a shield prompt that waits for your answer, as it does turn by turn;
 - a pick after a faint, with its own timer.
 
-Tap the field (or Space) for a fast move, or leave Auto on to keep fast moving. A charged move you
-press goes off when your fast move finishes, as in the game.
+Tap the field (or Space) for each fast move; there is no auto attack, as in the game. A charged move
+you press goes off when your fast move finishes.
 
 Either way, every charged move (yours or theirs, shielded or not) is followed by a pause where
 either of you can switch for free. Turn by turn, the pause asks you: a bench Pokémon, or **Stay

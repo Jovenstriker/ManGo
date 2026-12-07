@@ -38,6 +38,13 @@ PAGE_EDITS = [
     ('title="Forfeit: counts as a loss, and the battle is saved"', 'title="Forfeit: counts as a loss"'),
     ('"Forfeit this battle? It counts as a loss, and the battle so far is saved."', '"Forfeit this battle? It counts as a loss."'),
     ("Your record against each bot</h3>", "Your record against it, in this browser</h3>"),
+    # One opponent, so no picker; 48 rollouts to start with; two paces, turn by turn and real time.
+    ('<div class="field"><label for="opponent">', '<div class="field" style="display:none"><label for="opponent">'),
+    ('<option value="48">48 rollouts</option>', '<option value="48" selected>48 rollouts</option>'),
+    ('\n            <option value="turns:0.8">Turn by turn, slower</option>'
+     '\n            <option value="turns:step">Turn by turn, step every turn</option>', ""),
+    ('\n            <option value="rt:0.5">Real time, half speed</option>'
+     '\n            <option value="rt:0.25">Real time, quarter speed</option>', ""),
     ('"Lost the connection to the arena server. Is it still running?"',
      '"The battle engine stopped answering. Reload the page to start over."'),
     ('"Couldn\'t reach the arena server: "', '"Couldn\'t start the battle engine: "'),

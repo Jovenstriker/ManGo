@@ -15,8 +15,8 @@ a 5-turn move and the next 4 turns play out without you, as in the game, unless 
 interrupts it. Shield prompts and picks after a faint wait for you.
 
 In real time, a turn goes by every half second, with a pause after each charged move, a shield
-prompt that waits for your answer, and a pick after a faint with a time limit. Tap (or Space) for a
-fast move, or leave auto attack on; charged moves fire when your fast move finishes.
+prompt that waits for your answer, and a pick after a faint with a time limit. Tap (or Space) for each
+fast move (no auto attack, as in the game); charged moves fire when your fast move finishes.
 
 Either way, after every charged move (yours or theirs, shielded or not) the game pauses, and
 either of you can switch then for free: the Pokémon coming in plays the next turn, and you both
@@ -292,7 +292,6 @@ class Game:
         # Your presses since the last turn.
         self.intent: tuple[str, int] | None = None
         self.taps = 0
-        self.auto = mode == "realtime"
         self.choosing = False        # turn by turn: waiting for your action
         self.waiting_next = False    # turn by turn, stepping: a locked turn waits for Next
         self.next_pressed = False
@@ -542,8 +541,8 @@ class Game:
             if choice is None and self.taps:
                 self.taps -= 1
                 choice = FAST
-            if choice is None:
-                choice = FAST if self.auto else WAIT
+            if choice is None:   # no auto attack: you tap for each fast move, as in the game
+                choice = WAIT
             return choice
 
     def _choose(self, view: View):
@@ -643,8 +642,6 @@ class Game:
                 self.intent = FAST
             elif do == "wait" and accept:
                 self.intent = WAIT
-            elif do == "auto":
-                self.auto = bool(msg.get("on", not self.auto))
             elif do == "charged" and accept:
                 self.intent = ("charged", int(msg["i"]))
             elif do == "switch" and accept:
@@ -674,7 +671,7 @@ class Game:
                 queued = list(self.intent)
             return {
                 "phase": self.phase, "seq": self.seq, **self.snap,
-                "paused": self.paused, "auto": self.auto, "taps": self.taps, "queued": queued,
+                "paused": self.paused, "taps": self.taps, "queued": queued,
                 "speed": self.speed, "info": self.info, "coach": self.coach is not None,
                 "mode": self.mode, "step_secs": self.step_secs, "choosing": self.choosing,
                 "waiting_next": self.waiting_next, "ask": self.asks, "marks": self.marks[-80:],

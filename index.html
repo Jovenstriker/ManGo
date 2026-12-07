@@ -271,7 +271,7 @@ pre.timeline { background: #0b0f18; border-radius: 10px; padding: 10px; font-siz
       </div>
     </div>
     <p class="help">Turn by turn: F (or tap the field) fast move, W wait a turn, 1 and 2 throw charged moves,
-      S and D switch, Enter steps a locked turn. Real time: Space (or tap) for each fast move, P pauses.
+      S and D switch, Enter steps a locked turn. Real time: fast moves go by themselves (auto attack), P pauses.
       Y and N answer the shield prompt.</p>
   </section>
 
@@ -666,7 +666,7 @@ function render(s) {
   $("#keys").textContent = pausing ? "Free switch: S D switch · W or F stay in"
     : freeNow ? "Free switch now: S D switch"
     : turns ? "F fast · W wait · 1 2 charged · S D switch · Enter next turn"
-    : "Space fast · 1 2 charged · S D switch · P pause";
+    : "Auto attack on · 1 2 charged · S D switch · P pause";
   $("#pause").textContent = s.paused ? "▶" : "❚❚";
   if (document.activeElement !== $("#speed")) $("#speed").value = String(s.speed);
 
@@ -790,7 +790,7 @@ function render(s) {
   if (seenBanner === -1) seenBanner = lastCharged ? lastCharged.id : -2;
   if (lastCharged && lastCharged.id > seenBanner) { banner(lastCharged); seenBanner = lastCharged.id; }
   $("#hint").textContent = s.hint ? `Coach: ${s.hint}` : "";
-  $("#tap").textContent = turns ? "" : s.phase === "countdown" ? "Get ready…" : "Tap here (or Space) for a fast move";
+  $("#tap").textContent = turns ? "" : s.phase === "countdown" ? "Get ready…" : "Auto attack on: your fast moves go by themselves";
   let center = $("#field .center-msg");
   const msg = s.phase === "countdown" ? "Ready…" : s.paused ? "Paused · tap to resume" : "";
   if (msg && !center) {

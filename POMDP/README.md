@@ -1485,6 +1485,88 @@ Rock Slide 75/45 → 70/40, ...). In these games the bot takes PvPoke's numbers 
 same battles). With PvPoke's numbers none were refused, and the mirror matched PvPoke's HP and energy
 before syncing on all but 0.4 turns a game (nearly all a fainted Pokémon's energy).
 
+### GoBattleSim: a second engine, and its 1v1 AI
+
+[GoBattleSim](https://github.com/biowpn/GoBattleSim-Engine) is an open-source simulator (GPL-3, C++, last
+updated 2020). Its PvP mode is a 1v1 with a hand-written policy, PVP_ADVANCE:
+
+- a fast move that knocks the opponent out comes first;
+- with the energy for its better move (more damage per energy), it throws its cheaper move instead while the
+  opponent has a shield (a bait);
+- with only the cheaper move affordable, it throws that if it knocks the opponent out or if the opponent's
+  next fast move would knock it out;
+- it shields every charged move while it has shields.
+
+`experiments.vs_gobattlesim` takes the binary you build from GoBattleSim's repository (nothing of it is
+copied here). It runs every pair of the top 20 Great League Pokémon (PvPoke's recommended movesets, one form
+per species) at 0, 1 and 2 shields: 570 battles.
+
+**Same battles in both engines.** Both sides play PVP_ADVANCE, in GoBattleSim and in our engine (with a
+line-by-line port). Both engines get the same stats and move numbers, and only what both model: no form
+changes, and no stat change with a chance below 100%.
+
+| | Battles | Share |
+|---|---|---|
+| Same winner | 544 | 95% |
+| Same HP left, exactly | 124 | 22% |
+| ... or once the fast move PvPoke cancels is counted (below) | 441 | 77% |
+
+All 129 remaining differences come from two rules where GoBattleSim differs from PvPoke (and our engine):
+
+- **When a fast move's damage lands** (123 battles). GoBattleSim deals it on the turn the move starts.
+  PvPoke deals it on the move's last turn, after any charged move thrown in between. A charged move that knocks
+  out a Pokémon partway through its fast move cancels that move in PvPoke. In GoBattleSim it has already
+  landed, which accounts for the 317 battles in the last row of the table. The same rule also decides:
+  - which fast moves land before the knockout (50 battles);
+  - whether a fast move lands before or after a guaranteed stat change (30 battles; Melmetal's Thunder Shock
+    does 4 before Sableye's Drain Punch raises its Defense, 3 after);
+  - whether a charged move goes off before a fast move that would knock out its thrower (37 battles; checked
+    by hand on three). Our engine did it GoBattleSim's way until the 2026-11-30 fix above;
+  - 6 battles that end in a tie or within a few HP.
+- **CMP** (6 battles). GoBattleSim compares Attack with the shadow bonus, PvPoke without it. In all 6, a
+  shadow Pokémon goes first in one engine and second in the other.
+
+**Against PVP_ADVANCE**, in our engine, every matchup from both seats (380 battles per row and shield setting;
+PVP_ADVANCE against itself is 50% and a 500 rating by symmetry). "Solved" is the exact 1v1 solution
+(`duel.py`), the way our bots play whenever one Pokémon is left on each side.
+
+| Player | 0-0 shields | 1-1 | 2-2 |
+|---|---|---|---|
+| solved | 54.6% win rate, rating 519 | 64.6%, 557 | 63.3%, 545 |
+| baiter (our heuristic) | 50.4%, 497 | 48.3%, 485 | 41.3%, 440 |
+
+Solving the matchup adds 13–15 points of win rate with shields and 5 without. Shields are probably where
+PVP_ADVANCE's fixed rules leave the most: it shields every charged move however small, and always baits
+while you have a shield. Our baiter heuristic is no better than PVP_ADVANCE, and worse at 2-2 (41%).
+
+### A published reinforcement-learning agent (1v1, no shields)
+
+[Pokemon Go Battle League Simulator RL Agent](https://github.com/elbyswim/go-battle-league-simulator) (2022) is a
+DQN (deep Q-network) for a 1v1 with fixed movesets, no shields and no switching. Its own battle model has no types
+or STAB, and its training Pokémon are the 9 in its `pokemon.csv`, each given random moves. The project ships no
+trained weights. `experiments.vs_rl_agent` takes a clone of it (nothing is copied here; it has no license) and
+trains the agent with the project's own `buffer_learn`, using `main.py`'s settings and its random training
+opponent. Then the agent plays in our engine. Each free turn it gets the 12 numbers it was trained on (for each
+side: HP, energy, turns until it can act, and the damage of each of its moves against the other) and plays its
+highest-valued legal action: wait, fast move, or a charged move. The opponents are the top 20 Great League
+Pokémon with recommended movesets, every pair from both seats, at 0 shields: 380 battles per row.
+
+| Agent trained for | In its own model, vs its random opponent | In ours: best of our players vs it | Random player vs it |
+|---|---|---|---|
+| 200 episodes (`main.py`) | wins 0% | 100%, rating 998 | 100%, 997 |
+| 2,000 | 0% | 100%, 1000 | 100%, 1000 |
+| 20,000 | 12% | 99.2% (PVP_ADVANCE), 806 | 97.8%, 774 |
+
+With `main.py`'s 200 episodes the agent learns to wait forever: waiting's Q-value comes out just above the fast
+move's (0.237 against 0.219 on a typical state), so it never attacks. The same happens at 2,000 episodes. After
+20,000 it attacks and wins 12% in its own model against a random opponent, and here it still loses about 98% of
+battles to every player we have, the random one included. For scale, against the solved player our
+heuristics win 45–46% and the random player 33%. This agent isn't a usable benchmark for move timing as
+published. A fair test of the approach would retrain it in a full battle model.
+
+[PVPium](https://www.pvpium.com/battle-simulator/)'s "3v3 Pro" AI also runs in the browser, but the site's terms
+reserve its code and prohibit reverse engineering, so it isn't tried here without its owner's permission.
+
 ### On a website, with no server
 
 `python3 -m experiments.build_web` builds the arena as a static site in `web/dist` (git-ignored),
@@ -1551,7 +1633,10 @@ It is online at https://jovenstriker.github.io/ManGo/ (GitHub Pages, from the `g
                                thinking time), round_robin_report.py, free_switch_report.py and
                                compute_tree_report.py, blind_report.py, final_report.py (their reports;
                                results in data/local/results/), divergence.py (the final games replayed,
-                               split by where two bots' games first differ)
+                               split by where two bots' games first differ),
+                               vs_pvpoke.py with pvpoke_bridge.js (the bot against PvPoke's Trainer Battle AI,
+                               in PvPoke's engine), vs_gobattlesim.py (the same 1v1s in GoBattleSim and ours;
+                               its AI against ours), vs_rl_agent.py (a published DQN agent, 1v1, no shields)
     tests/                     simulator, solver, prior, belief and planner checks
 
 ## Simplifications and next steps

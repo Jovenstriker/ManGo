@@ -1458,13 +1458,32 @@ move it simulates the matchup under four scenarios (both bait, it doesn't bait, 
 only), turns the results into weights for switching, farming, baiting or default play, and draws one at
 random. At Champion it reads your exact energy and both your charged moves.
 
-| Our bot | Games | Won-lost-tied | Win rate | Pairs won both / lost both / split |
-|---|---|---|---|---|
-| pomcp-list-both-all, 48 rollouts | 100 (50 pairs of PvPoke's top Mega Great League teams) | 72-26-2 | 73% ± 4% | 24 / 2 / 24 |
+Against PvPoke's Champion AI, the same 50 pairs of our top teams (seed 1) for the first six rows. A tie
+counts half; "pairs" counts pairs one bot won both ways (the teams can't explain those) and splits.
 
-In those games the mirror matched PvPoke's numbers on all but about one turn in three games (a Pokémon's
-energy off by one fast move, fixed that turn), and 9 of about 5,800 choices weren't ones PvPoke allowed
-(made a fast move or a wait instead).
+| Our side | Games | Won-lost-tied | Win rate | Pairs won both / lost both / split |
+|---|---|---|---|---|
+| random | 100 | 10-89-1 | 10% | |
+| casual | 100 | 17-83-0 | 17% | |
+| shielder | 100 | 26-73-1 | 26% | |
+| nuker | 100 | 34-64-2 | 35% | |
+| baiter | 100 | 38-62-0 | 38% | |
+| pomcp-list-both-all, 48 rollouts (the website's) | 100 | 72-26-2 | 73% ± 4% | 24 / 2 / 24 |
+| pomcp-list-both-all:z_switch=2, 96 rollouts (our strongest), our 48 teams | 500 | 380-118-2 | 76.2% ± 1.9% | 142 / 12 / 96 |
+| the same, the 36 teams PvPoke's AI picks from in training | 300 | 228-71-1 | 76.2% ± 2.3% | 83 / 4 / 63 |
+| the same, all | 800 | 608-189-3 | 76.2% ± 1.4% | 225 / 16 / 159 |
+
+No hand-written style beats PvPoke's AI; the planner wins three games in four, on PvPoke's own teams as
+on ours (15 of those 36 aren't on the list our bot expects you to pick from). On the same 100 battles
+the strongest settings and the website's do alike (−0.03 ± 0.06): against this opponent more search
+adds nothing measurable.
+
+PvPoke's gamemaster rebalanced 8 moves on 2026-12-06, after our data was made (Mud Bomb 65/45 → 75/50,
+Rock Slide 75/45 → 70/40, ...). In these games the bot takes PvPoke's numbers for them
+(`vs_pvpoke.pvpoke_moves`); the first 800 games, with our old numbers, had 70 charged moves PvPoke refused
+(not enough energy by its costs) and came out 74.2% ± 1.4%, the same within noise (+0.019 ± 0.019 on the
+same battles). With PvPoke's numbers none were refused, and the mirror matched PvPoke's HP and energy
+before syncing on all but 0.4 turns a game (nearly all a fainted Pokémon's energy).
 
 ### On a website, with no server
 

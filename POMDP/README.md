@@ -1445,6 +1445,27 @@ error), 100 of the round robin's team pairs from both seats:
 The stricter bar costs nothing; 96 rollouts doubles the thinking. The arena offers both:
 `pomcp-list-both-all:z_switch=2` in the opponents, and 96 rollouts.
 
+### Against PvPoke's Trainer Battle AI
+
+PvPoke (pvpoke.com/train/) has an AI to battle, open source (MIT). `experiments.vs_pvpoke` runs PvPoke's own
+code unchanged, its battle engine and `TrainingAI.js` at its hardest level (Champion), in Node
+(`experiments/pvpoke_bridge.js`), and plays our bot against it in PvPoke's engine. The bot sees what a person
+sees: PvPoke's events become the events our engine logs, and the numbers come from PvPoke's each turn. Each
+pair of teams plays twice, swapped, and CMP ties alternate as on the training page.
+
+PvPoke's AI is hand-written rules over its simulator: at the start, after a switch and after each charged
+move it simulates the matchup under four scenarios (both bait, it doesn't bait, neither baits, fast moves
+only), turns the results into weights for switching, farming, baiting or default play, and draws one at
+random. At Champion it reads your exact energy and both your charged moves.
+
+| Our bot | Games | Won-lost-tied | Win rate | Pairs won both / lost both / split |
+|---|---|---|---|---|
+| pomcp-list-both-all, 48 rollouts | 100 (50 pairs of PvPoke's top Mega Great League teams) | 72-26-2 | 73% ± 4% | 24 / 2 / 24 |
+
+In those games the mirror matched PvPoke's numbers on all but about one turn in three games (a Pokémon's
+energy off by one fast move, fixed that turn), and 9 of about 5,800 choices weren't ones PvPoke allowed
+(made a fast move or a wait instead).
+
 ### On a website, with no server
 
 `python3 -m experiments.build_web` builds the arena as a static site in `web/dist` (git-ignored),

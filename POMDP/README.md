@@ -1567,6 +1567,101 @@ published. A fair test of the approach would retrain it in a full battle model.
 [PVPium](https://www.pvpium.com/battle-simulator/)'s "3v3 Pro" AI also runs in the browser, but the site's terms
 reserve its code and prohibit reverse engineering, so it isn't tried here without its owner's permission.
 
+### Two published 3v3 bots, each in its own engine
+
+Two open projects have bots that play a full 3v3 Great League battle. Neither has a license, so nothing of
+either is copied here. `experiments.vs_pogo` and `experiments.vs_pogo_sim` each take a clone of one project
+and import it from that folder. As against PvPoke, the battle runs in their engine and our bot sees what a
+person sees. A mirror of the battle in our engine turns each of their events into the event our engine
+would log. After each turn the mirror takes their numbers, so it can't drift. Our bot is the strongest
+setting, `pomcp-list-both-all:z_switch=2` with 96 rollouts. Each pair of teams plays twice, swapped. Over
+all 800 games:
+
+- before each sync, the mirror's HP and energy matched their engine's on every turn (about 80,000 turns);
+- our bot never chose an action their engine refused.
+
+#### Solaceonx/pokemon_go: a rule-based bot, a trained one and a search
+
+[Solaceonx/pokemon_go](https://github.com/Solaceonx/pokemon_go) is a 3v3 bot in its own Python simulator,
+which that project checks against PvPoke's battles hit for hit (its check passes here, 108 of 108). It has
+three players:
+
+- **Planner**: hand-written rules for move choice, timing, baiting, shields, switching, farming and
+  sacrifices.
+- **Learner**: the Planner, overruled by a trained network wherever the network rates another choice
+  higher. It is that project's best bot for live play.
+- **Engine**: a search over imagined battles, using the network and a learned evaluation. It is that
+  project's strongest player (65% against the Learner in its notes), and too slow for live play. Here it
+  runs with the settings its README gives.
+
+To check that the trained models load correctly, we played them against each other in their engine: the
+Learner beat the Planner 58% over 300 games, and the Engine beat the Learner 56.5% over 100. Their bots see our active Pokémon's energy
+directly, where our bot counts it.
+
+Their engine differs from ours (and from the game) in two rules a player feels:
+
+- **No free switch after a charged move.** Neither side gets one. Our bot can switch only on an ordinary
+  turn, which costs the turn. Its search still runs in our engine, which has the pause, so it can plan a
+  free switch that never comes.
+- **No waiting.** Each turn's action is a fast move, a charged move or a switch, so our bot's wait becomes a
+  fast move (24–42 times per 100 games).
+
+The games use two team pools, 50 pairs (100 games) from each:
+
+- **Our teams**: our top teams without a form-changing Pokémon. Their bots were trained and measured
+  without Mimikyu, Cramorant, Morpeko and Aegislash, which leaves 23 of our 48 teams.
+- **Their teams**: the 81 teams from that project's own team search, with PvPoke's recommended movesets.
+
+| Their bot | Our teams: won-lost-tied | Win rate | Pairs won both / lost both / split | Their teams: won-lost-tied | Win rate | Pairs won both / lost both / split |
+|---|---|---|---|---|---|---|
+| Planner | 62-38-0 | 62% ± 5% | 19 / 7 / 24 | 60-40-0 | 60% ± 5% | 17 / 7 / 26 |
+| Learner | 67-33-0 | 67% ± 5% | 22 / 5 / 23 | 43-57-0 | 43% ± 5% | 9 / 16 / 25 |
+| Engine | 61-39-0 | 61% ± 5% | 18 / 7 / 25 | 54-45-1 | 55% ± 5% | 13 / 9 / 28 |
+
+All three bots played the same 100 battles in each pool, so they can be compared battle by battle:
+
+- **On our teams**, our bot beats all three, and no two of their bots differ by more than the noise
+  (the largest gap is 6 ± 6.5 points). A sign test on the pairs won both ways against those lost both ways puts each
+  lead below p = 0.05.
+- **On their teams**, the Learner is the hardest opponent. It does 17 ± 5 points better against our bot than
+  the Planner does on the same battles, and 11.5 ± 5.5 better than the Engine. At 43% our bot is behind
+  it, though not clearly below 50% (9 pairs won both ways, 16 lost both; p = 0.23). Those teams come from
+  that project's own team search, and its notes measure its bots on them. We haven't checked why the
+  Learner is so much stronger there than on our teams.
+
+#### yangxinruo/pogo_battle_sim: a hand-written 3v3 policy
+
+[yangxinruo/pogo_battle_sim](https://github.com/yangxinruo/pogo_battle_sim) is a simulator that follows
+PvPoke's Battle.js step by step. It has the turn structure of PvPoke's training mode:
+
+- the empty turn after a charged move, where either side can switch for free (our pause);
+- a replacement turn after a faint;
+- waiting.
+
+Its 3v3 player, `TeamPolicy`, is hand-written:
+
+- **Moves**: bait with the cheaper move while the opponent has a shield.
+- **Replacement**: the bench Pokémon with the best matchup score against your active one (0–1000, by
+  simulating the 1v1).
+- **Switching**: when its matchup scores below 450 and a bench Pokémon scores at least 500 and 100 more,
+  unless it is at 25% HP or less.
+- **Shields**: simple rules, except no shield in a matchup it loses anyway while it has a bench.
+
+Like PvPoke's AI it sees everything: both teams, bench included, with HP and energy. Its engine has one rule
+(PvPoke's) that ours doesn't: during the other side's replacement turn, the surviving side may switch for
+free. Our bot never does. The teams are our top teams without a form-changing Pokémon (that engine has
+none), 23 of our 48.
+
+| Seed | Games | Won-lost-tied | Win rate | Pairs won both / lost both / split |
+|---|---|---|---|---|
+| 1 | 100 | 88-12-0 | 88% ± 3% | |
+| 2 | 100 | 85-15-0 | 85% ± 4% | |
+| both | 200 | 173-27-0 | 86.5% ± 2.3% | 74 / 1 / 25 |
+
+Our bot was offered the free switch 910 times (0–10 a game) and took it 137 times. It lost both games of a
+pair once in 100 pairs. This is a different engine and fewer teams than the PvPoke games, so the 86.5% here
+and the 76% there can't be compared directly.
+
 ### On a website, with no server
 
 `python3 -m experiments.build_web` builds the arena as a static site in `web/dist` (git-ignored),
@@ -1636,7 +1731,9 @@ It is online at https://jovenstriker.github.io/ManGo/ (GitHub Pages, from the `g
                                split by where two bots' games first differ),
                                vs_pvpoke.py with pvpoke_bridge.js (the bot against PvPoke's Trainer Battle AI,
                                in PvPoke's engine), vs_gobattlesim.py (the same 1v1s in GoBattleSim and ours;
-                               its AI against ours), vs_rl_agent.py (a published DQN agent, 1v1, no shields)
+                               its AI against ours), vs_rl_agent.py (a published DQN agent, 1v1, no shields),
+                               vs_pogo.py (Solaceonx/pokemon_go's three 3v3 bots, in its engine),
+                               vs_pogo_sim.py (yangxinruo/pogo_battle_sim's TeamPolicy, in its engine)
     tests/                     simulator, solver, prior, belief and planner checks
 
 ## Simplifications and next steps

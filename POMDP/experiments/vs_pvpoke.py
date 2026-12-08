@@ -26,6 +26,7 @@ gets only the screen.
 from __future__ import annotations
 
 import argparse
+import dataclasses
 import json
 import math
 import random
@@ -116,9 +117,14 @@ class Game:
         self.decisions = 0
         self.checks = {"turns": 0, "off": 0, "illegal": 0, "dropped": 0}   # how well the mirror follows
         self.off_examples: list[str] = []
-        bot.start(0)
-        bot.observe(self.mirror.log)
+        if hasattr(bot, "start"):
+            bot.start(0)
+        self.observe(self.mirror.log)
         self.before_turn()
+
+    def observe(self, events) -> None:
+        if hasattr(self.bot, "observe"):
+            self.bot.observe(events)
 
     def before_turn(self) -> None:
         """The start-of-turn screen, as in `Battle.play`: every turn, not only the ones the bot acts on."""
@@ -216,7 +222,7 @@ class Game:
         start = len(b.log)
         for e in msg["events"]:
             self.translate(e)
-        self.bot.observe(b.log[start:])
+        self.observe(b.log[start:])
         self.check(msg)
         self.sync(msg["state"], msg["turn"] + 1, ticked=False)
         self.before_turn()
@@ -253,6 +259,9 @@ class Game:
             text = to_wire(action)
             if text not in msg["legal"]:
                 self.checks["illegal"] += 1
+                if len(self.off_examples) < 8:
+                    self.off_examples.append(f"turn {msg['turn']}: chose {text}, PvPoke allowed {msg['legal']}"
+                                             f"{' (switch only)' if msg.get('switchOnly') else ''}")
                 text = "wait" if msg.get("switchOnly") or "fast" not in msg["legal"] else "fast"
             return {"action": text}
         if kind == "shield":
@@ -294,6 +303,39 @@ def play(bridge: Bridge, gd, prior, bot_name: str, ours, theirs, listed, seed: i
             raise ValueError(f"unexpected message {kind!r}")
 
 
+def pvpoke_moves(gd, pvpoke_src: Path) -> list[str]:
+    """Our bot plans with the moves of the game it's playing: where PvPoke's current gamemaster has changed
+    a move since our data was made (a rebalance), PvPoke's numbers. Only for these games; the data file
+    stays as it is. Returns what changed."""
+    gm = json.loads((pvpoke_src / "data" / "gamemaster.min.json").read_text())
+    changed = []
+    for m in gm["moves"]:
+        old = gd.moves.get(m["moveId"])
+        if old is None:
+            continue
+        new = dataclasses.replace(old, power=m["power"], energy=m["energy"], energy_gain=m["energyGain"],
+                                  turns=m.get("turns") or max(1, m.get("cooldown", 500) // 500))
+        if new != old:
+            gd.moves[old.id] = new
+            changed.append(f"{old.name} {old.power}/{old.energy or old.energy_gain} -> {new.power}/{new.energy or new.energy_gain}")
+    return changed
+
+
+def presets(gd, pvpoke_src: Path) -> list:
+    """The teams PvPoke's AI picks from in training (data/training/teams/mega/1500.json), as team specs,
+    leaving out any with a Pokémon or move our data doesn't have."""
+    raw = json.loads((pvpoke_src / "data" / "training" / "teams" / "mega" / "1500.json").read_text())["presets"]
+    out, seen = [], set()
+    for team in raw:
+        spec = tuple((p["speciesId"], p["fastMove"], tuple(p["chargedMoves"])) for p in team["pokemon"])
+        if spec in seen or not all(s in gd.species and f in gd.moves and all(c in gd.moves for c in cs)
+                                   for s, f, cs in spec):
+            continue
+        seen.add(spec)
+        out.append(spec)
+    return out
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("pvpoke_src", type=Path, help="PvPoke's src folder (with js/ and data/)")
@@ -301,12 +343,19 @@ def main(argv=None):
     ap.add_argument("--bot", default="pomcp-list-both-all")
     ap.add_argument("--rollouts", type=int, default=48)
     ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--pool", choices=("ours", "presets"), default="ours",
+                    help="teams: our 48 PvPoke top teams, or the presets PvPoke's AI picks from in training")
     ap.add_argument("--out", type=Path, default=ROOT / "data" / "local" / "vs_pvpoke.jsonl")
     args = ap.parse_args(argv)
 
     gd = use(FORMAT)
+    changed = pvpoke_moves(gd, args.pvpoke_src)
+    if changed:
+        print(f"PvPoke's moves differ from our data, using PvPoke's: {'; '.join(changed)}", flush=True)
     prior = TeamPrior(gd, top_n=len(gd.ranked))
-    pool = gd.team_pool("pvpoke")
+    listed = [t for t in gd.teams if t.source == "pvpoke"]   # the teams our bot expects you to pick from
+    specs = ([gd.teams[k].spec for k in gd.team_pool("pvpoke")] if args.pool == "ours"
+             else presets(gd, args.pvpoke_src))
     rng = random.Random(args.seed)
     bridge = Bridge(args.pvpoke_src)
     args.out.parent.mkdir(parents=True, exist_ok=True)
@@ -314,14 +363,14 @@ def main(argv=None):
     try:
         with args.out.open("a") as out:
             for pair in range(args.pairs):
-                a, b = rng.sample(pool, 2)
+                a, b = rng.sample(range(len(specs)), 2)
                 seed = rng.randrange(1 << 30)
                 for k_ours, k_theirs in ((a, b), (b, a)):
-                    ours, theirs = gd.teams[k_ours].spec, gd.teams[k_theirs].spec
-                    listed = [t for k, t in enumerate(gd.teams) if t.source == "pvpoke" and k != k_ours]
-                    r = play(bridge, gd, prior, args.bot, ours, theirs, listed, seed, args.rollouts,
+                    ours, theirs = specs[k_ours], specs[k_theirs]
+                    known = [t for t in listed if t.spec != ours]
+                    r = play(bridge, gd, prior, args.bot, ours, theirs, known, seed, args.rollouts,
                              tie_winner=sum(score.values()) % 2)
-                    r.update({"pair": pair, "ours": k_ours, "theirs": k_theirs, "bot": args.bot,
+                    r.update({"pair": pair, "pool": args.pool, "pvpoke_moves": bool(changed), "ours": k_ours, "theirs": k_theirs, "bot": args.bot,
                               "rollouts": args.rollouts, "seed": seed})
                     out.write(json.dumps(r) + "\n")
                     out.flush()

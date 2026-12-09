@@ -1262,6 +1262,44 @@ class PlayTests(unittest.TestCase):
         self.assertTrue(rec.shields)
         self.assertEqual(set(rec.shields), {1})   # shield(view): no move
 
+    def test_a_time_limit_caps_every_decision(self):
+        # 10,000 rollouts would take minutes a decision; with ms=50, none may take much over 50 ms.
+        import time
+        from mango_pomdp.match import valid_player
+        name = "pomcp-list-both-all:z_switch=2,ms=50"
+        self.assertTrue(valid_player(name))
+        gamedata.use("mega_great_league")
+        try:
+            pool = mega.team_pool("pvpoke")
+            bot = make_player(name, mega, TeamPrior(mega), 1, rollouts=10_000, teams=[mega.teams[k] for k in pool[1:]])
+            self.assertEqual(bot.time_limit, 0.05)
+            took = []
+            for meth in ("act", "shield", "replace"):
+                def timed(*args, f=getattr(bot, meth)):
+                    t = time.perf_counter()
+                    out = f(*args)
+                    took.append(time.perf_counter() - t)
+                    return out
+                setattr(bot, meth, timed)
+            b = play(mega, [list(mega.teams[pool[0]].spec), list(mega.teams[pool[1]].spec)],
+                     [bot, Heuristic("baiter", seed=2)], seed=3)
+        finally:
+            gamedata.use("great_league")
+        self.assertTrue(b.done)
+        self.assertGreater(bot.decisions, 0)
+        self.assertLess(max(took), 0.15)   # room for a busy computer
+
+    def test_out_of_time_before_two_rounds_it_keeps_the_default(self):
+        import time
+        b = Battle([[mon("medicham"), mon("registeel")], [mon("swampert"), mon("azumarill")]], seed=0)
+        bot = make_player("pomcp-list-both-all:ms=500", gd, prior, 1, rollouts=50, teams=[])
+        bot.start(0)
+        bot.observe(b.log)
+        cands = [FAST, SWITCH(1)]
+        for default in (0, 1):
+            bot._deadline = time.perf_counter() - 1   # already past: no round fits
+            self.assertEqual(bot._best(b.view(0), cands, lambda b, a, ctrls: None, default, first=True), cands[default])
+
 
 class ArenaTests(unittest.TestCase):
     """The browser simulator (experiments.arena), run without its pacing or its web server."""
@@ -1282,6 +1320,12 @@ class ArenaTests(unittest.TestCase):
                     pace=False)
         opts.update(kw)
         return Game(mega, TeamPrior(mega), mine, theirs, **opts)
+
+    def test_real_time_caps_the_bot_at_a_turn(self):
+        from experiments.arena import TURN_SECONDS
+        bot = "pomcp-list-both-all:z_switch=2"
+        self.assertEqual(self.game(opponent=bot, rollouts=4).foe.time_limit, TURN_SECONDS)
+        self.assertIsNone(self.game(opponent=bot, rollouts=4, mode="turns").foe.time_limit)
 
     def test_a_game_plays_through_and_is_logged(self):
         import json

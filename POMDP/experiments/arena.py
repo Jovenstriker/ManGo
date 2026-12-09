@@ -287,6 +287,10 @@ class Game:
                                listed_share=LISTED_SHARE)
         self.coach = make_player("planner-list", gd, prior, rng.randrange(1 << 30), rollouts=rollouts,
                                  teams=[gd.teams[k] for k in gd.team_pool("pvpoke")]) if coach else None
+        if mode == "realtime":   # a turn goes by every half second: no planner may think longer than one
+            for bot in (self.foe, self.coach):
+                if hasattr(bot, "time_limit") and not bot.time_limit:
+                    bot.time_limit = TURN_SECONDS
         self.counter = EnergyCounter()
         self.cv = threading.Condition()
         # Your presses since the last turn.

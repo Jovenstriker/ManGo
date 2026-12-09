@@ -289,7 +289,7 @@ class POMCP(Planner):
 
     def _playouts(self, view, cands, apply, first, incoming, n, roots, score):
         out = [[] for _ in cands]
-        for _ in range(n):
+        for _ in self._rounds(n):
             p = self.belief.sample(self.rng)
             seed = self.rng.randrange(1 << 30)
             start = self.belief.determinize(view, p, incoming=self._incoming(view, p, incoming))
@@ -310,6 +310,7 @@ class POMCP(Planner):
         return self._playouts(view, cands, apply, first, incoming, self.rollouts, roots, lambda b, v: v)
 
     def outcomes(self, view, cands, apply=None, first=False, incoming=None, rollouts=None, keep=None):
+        self._deadline = None   # judging a decision, not making one: no time limit
         self.belief.see(view)
         if keep is not None:
             roots = keep.setdefault("roots", [_ActionNode() for _ in cands])

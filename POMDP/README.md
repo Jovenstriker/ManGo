@@ -66,7 +66,8 @@ This opens http://127.0.0.1:8228 in your browser. On the page:
 3. Play turn by turn or in real time.
 
 The page shows only what your screen would show in the game: their bench stays hidden until it comes
-in. Options:
+in. In real time, the bot never thinks longer than a turn, half a second: it stops searching early rather
+than hold up the battle. Options:
 
 - `--phone` also serves the page on your Wi-Fi, so you can play from your phone.
 - `--port` picks another port.
@@ -223,6 +224,13 @@ the opponent could afford, never which move it is.
 | `lean` | how strongly the tree starts out favoring the rollout policy's choice |
 | `fpu` | the value an untried action starts with |
 | `z_switch` | how many standard errors a switch must win by |
+| `ms` | the most milliseconds a decision may take |
+
+**Real time.** With `ms`, each decision searches until it has done its rollouts or its time is nearly up,
+whichever comes first. If the time allows fewer than two rounds of rollouts, it plays its default move.
+So `pomcp-list-both-all:z_switch=2,ms=500` with a high `rollouts` thinks as hard as half a second allows.
+How far it gets then depends on the computer's speed, so a seed no longer replays a battle exactly. The
+arena's real-time mode sets a 500 ms limit.
 
 ## Layout
 

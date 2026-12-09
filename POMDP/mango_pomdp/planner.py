@@ -51,6 +51,7 @@ with perfect information, which bounds what better inference could buy.
 from __future__ import annotations
 
 import random
+import time
 
 from .battle import FAST, SWITCH, WAIT, Battle, View
 from .belief import Belief, Oracle
@@ -440,7 +441,7 @@ class Planner:
                  z: float = 1.0, margin_weight: float = 0.2, switch_at: str = "any",
                  rollout_catch: bool = True, timing: bool = True, z_extra: float = 3.0, farm: bool = True,
                  endgame: bool = False, farm_rollouts: bool = True, hold: bool = True, mirror_eps: float = 0.0,
-                 z_switch: float | None = None):
+                 z_switch: float | None = None, time_limit: float | None = None):
         """`styles` are the opponents the belief weighs; "mirror" is one who plays like this
         planner's own default policy. With `endgame`, a 1v1 (one Pokémon left each) is played by
         the exact solver instead (_Endgame). With `farm_rollouts`, both sides in its rollouts farm
@@ -450,7 +451,9 @@ class Planner:
         `mirror_eps`: how often the "mirror" opponent in its rollouts chooses at random (_Noisy),
         so it isn't certain of your exact reply. `z_switch`: how many standard errors a switch (or
         a catch) must beat the default by, even at a key moment or in the pause (`z` by default);
-        a noisy dozen rollouts otherwise switches into a bad matchup now and then."""
+        a noisy dozen rollouts otherwise switches into a bad matchup now and then. `time_limit`: the most
+        seconds a decision may take, for real time. Its search stops early rather than run past it
+        (_rounds), so decisions then depend on the computer's speed, not just the seed."""
         self.mirror_eps = mirror_eps
         self.farm_rollouts, self.hold = farm_rollouts, hold
         if switch_at not in SWITCH_AT:
@@ -474,6 +477,8 @@ class Planner:
         self.endgame = _Endgame(gd, seed) if endgame else None
         self._blind: Move | None = None   # while deciding a shield: each rollout draws the incoming move
         self._throw: Move | None = None   # the move drawn for the rollout being played
+        self.time_limit = time_limit
+        self._deadline: float | None = None   # when the decision being made must be done (time_limit)
 
     def _ours(self, seed):
         """Our default policy (also our rollout policy): the rollout style, throwing on good timing."""
@@ -553,7 +558,26 @@ class Planner:
         self.belief.see(view)
         return sure_hold(self.likely_battles(view), view.side, careful)
 
+    def _start_clock(self) -> None:
+        """The search stops 5% short of the time limit, leaving the rest for the work after it."""
+        self._deadline = time.perf_counter() + 0.95 * self.time_limit if self.time_limit else None
+
+    def _rounds(self, n: int):
+        """range(n), the rounds of rollouts, except that with a time limit it stops before a round
+        that would run past the deadline (going by the slowest round so far)."""
+        if self._deadline is None:
+            yield from range(n)
+            return
+        slowest = 0.0
+        for k in range(n):
+            start = time.perf_counter()
+            if start + slowest > self._deadline:
+                return
+            yield k
+            slowest = max(slowest, time.perf_counter() - start)
+
     def act(self, view: View) -> tuple[str, int]:
+        self._start_clock()
         if view.pause:
             return self.pause_choice(view)
         if self.endgame and not self.oracle:
@@ -609,6 +633,7 @@ class Planner:
         rollout draws the move from those that version of them could afford and would throw."""
         if view.me.shields == 0 or view.mon.form == "disguised":
             return False
+        self._start_clock()
         self.belief.see(view)
         if self.endgame and not self.oracle:
             dp = self.endgame.player(view, self.belief)
@@ -679,6 +704,7 @@ class Planner:
         bench = view.me.bench()
         if len(bench) == 1:
             return bench[0]
+        self._start_clock()
         default = bench.index(self.default.replace(view))
         return self._best(view, bench, lambda b, i, ctrls: b.finish_replace(view.side, i, ctrls), default)
 
@@ -763,6 +789,8 @@ class Planner:
         self.decisions += 1
         self.belief.see(view)   # an opponent that 0-turn switched in this turn is already on screen
         values = self._values(view, cands, apply, first, incoming)
+        if self._deadline is not None and len(values[default]) < 2:
+            return cands[default]   # out of time before two rounds: too few to beat the default
         best, best_gain = default, 0.0
         for j in range(len(cands)):
             if j == default:
@@ -777,7 +805,7 @@ class Planner:
     def _values(self, view: View, cands: list, apply, first: bool, incoming: Move | None) -> list[list[float]]:
         """Each candidate's rollout values, on common hypotheses and seeds."""
         values = [[] for _ in cands]
-        for _ in range(self.rollouts):
+        for _ in self._rounds(self.rollouts):
             p = self.belief.sample(self.rng)
             seed = self.rng.randrange(1 << 30)
             root = self.belief.determinize(view, p, incoming=self._incoming(view, p, incoming))

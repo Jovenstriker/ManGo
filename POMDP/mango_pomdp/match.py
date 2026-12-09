@@ -21,7 +21,7 @@ PLAYERS = ("random", *STYLES, "planner", "planner-flat", "planner-1style", "plan
 QUANTAL_LAM = 10.0
 
 
-POMCP_SETTINGS = {"depth": int, "c": float, "lean": float, "fpu": float, "z_switch": float}
+POMCP_SETTINGS = {"depth": int, "c": float, "lean": float, "fpu": float, "z_switch": float, "ms": float}
 
 
 def pomcp_settings(text: str) -> dict:
@@ -102,8 +102,8 @@ def make_player(name: str, gd: GameData, prior: TeamPrior, seed: int,
     A planner's name can end in "@start", "@zero-turn", "@catch" or "@any" for when it considers
     switching (planner.SWITCH_AT); the default is any: every legal action, every free turn.
     A POMCP player's name can end in its settings after a colon, e.g. "pomcp-list-mixed:depth=4,lean=0.75"
-    (POMCP_SETTINGS: tree depth, exploration c, prior lean on the rollout policy, fpu, and z_switch, the
-    bar a switch must clear: planner.Planner).
+    (POMCP_SETTINGS: tree depth, exploration c, prior lean on the rollout policy, fpu, z_switch, the
+    bar a switch must clear, and ms, the most milliseconds a decision may take: planner.Planner).
 
     A name ending in ".py" is the path to your own bot's file (OutsideBot)."""
     if name.endswith(".py"):
@@ -116,6 +116,8 @@ def make_player(name: str, gd: GameData, prior: TeamPrior, seed: int,
         if not name.startswith("pomcp"):
             raise ValueError(f"settings after ':' are only for POMCP players, not {full!r}")
         kw.update(pomcp_settings(settings))
+        if "ms" in kw:
+            kw["time_limit"] = kw.pop("ms") / 1000
         name_kw = {"name": full}
     else:
         name_kw = {"name": name}

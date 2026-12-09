@@ -1657,20 +1657,6 @@ from the Planner's:
 In these 8 battles the Learner's gains are spread over the decisions its network makes (shields, throws,
 switches), not one repeated weakness of our bot.
 
-**Planning with their rules.** Our bot's search runs in our engine, which has the free switch after a
-charged move and waiting; theirs has neither. `--their-rules` turns both off in our engine for the run
-(`Battle.FREE_SWITCH`, `Battle.WAITING`), and we replayed the same 400 battles (same teams and seeds).
-
-| Our bot's search | Won-lost-tied | Win rate | Pairs won both / lost both / split |
-|---|---|---|---|
-| Our rules | 177-223-0 | 44.2% ± 2.3% | 33 / 56 / 111 |
-| Their rules | 190-209-1 | 47.6% ± 2.5% | 44 / 54 / 102 |
-
-Battle by battle the change is +3.4 ± 2.9 points: 68 losses became wins and 55 wins became losses. That is
-within noise. With their rules the Learner is still ahead, though no longer clearly (sign test p = 0.36).
-So the rule mismatch explains at most a small part of the gap. The Learner's training on that project's
-own teams (about half of its training battles) remains the likelier reason, though we haven't tested it.
-
 **With their rules in our bot's search.** Their engine has no free switch after a charged move and no
 waiting, but our bot's search used our rules. `--their-rules` turns both off in our engine for the run
 (`Battle.FREE_SWITCH` and `Battle.WAITING`, on by default), and the same 400 battles were played again,
@@ -1683,7 +1669,8 @@ with the same teams and dice:
 
 Battle by battle, planning with their rules is +3.4 ± 2.9 points: 68 battles turned into wins and 55 into
 losses. The rule mismatch may explain part of the gap, but that change is within noise, and so is the
-Learner's remaining lead.
+Learner's remaining lead. The likelier reason is the Learner's training: about half its training battles
+were on that project's own teams (its notes), though we haven't tested that.
 
 #### yangxinruo/pogo_battle_sim: a hand-written 3v3 policy
 

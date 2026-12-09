@@ -1498,14 +1498,16 @@ All three bots played the same 100 battles in each pool, so they can be compared
 
 - **On our teams**, our bot beats all three, and no two of their bots differ by more than the noise
   (the largest gap is 6 ± 6.5 points). A sign test on the pairs won both ways against those lost both ways puts each
-  lead below p = 0.05.
+  lead below p = 0.05. Against the Learner, 300 more games on new pairs of our teams (seeds 2–7) came out
+  164-132-4, 55.3% ± 2.6%, lower than the first 100 (67%), which drew lucky pairs. Over all 400 games our
+  bot beats it: 231-165-4, 58.2% ± 2.3%, with 60 pairs won both ways against 27 lost both (p = 0.0005).
 - **On their teams**, the Learner is the hardest opponent. It does 17 ± 5 points better against our bot than
   the Planner does on the same battles, and 11.5 ± 5.5 better than the Engine. After the first 100 games
   (43%) the gap wasn't yet clear, so we played 300 more on new pairs of their teams (seeds 2–7). Those
   came out 134-166, 44.7% ± 2.6%, the same as the first 100. Over all 400 games the Learner beats our
   bot: 177-223-0, 44.2% ± 2.3%, with 33 pairs won both ways against 56 lost both (sign test p = 0.019).
   Those teams come from that project's own team search, and its notes measure its bots on them. We
-  haven't checked why the Learner is so much stronger there than on our teams.
+  haven't checked why the Learner is stronger there than on our teams (58.2% for our bot over 400 games).
 
 **Where the Learner gains.** We replayed 8 of the battles our bot won against the Planner but lost to the
 Learner (the same seeds reproduce them exactly). In each, we found the Learner's first choice that differs
@@ -1534,8 +1536,15 @@ with the same teams and dice:
 
 Battle by battle, planning with their rules is +3.4 ± 2.9 points: 68 battles turned into wins and 55 into
 losses. The rule mismatch may explain part of the gap, but that change is within noise, and so is the
-Learner's remaining lead. The likelier reason is the Learner's training: about half its training battles
-were on that project's own teams (its notes), though we haven't tested that.
+Learner's remaining lead.
+
+Two other explanations for the split between the pools are untested:
+
+- **The Learner's training.** Its notes suggest that a large share of its training battles were on that
+  project's own teams.
+- **Our bot's team list.** Every opponent team in our pool is on the 48-team PvPoke list our bot expects
+  people to pick from (15% of its prior), and none of their 81 teams is. On our teams it partly knows
+  what's coming.
 
 #### yangxinruo/pogo_battle_sim: a hand-written 3v3 policy
 

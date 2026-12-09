@@ -1587,6 +1587,10 @@ all 800 games:
 - before each sync, the mirror's HP and energy matched their engine's on every turn (about 80,000 turns);
 - our bot never chose an action their engine refused.
 
+All of these games use the move numbers from before PvPoke's 2026-12-06 rebalance. Both projects' data
+predate it (Solaceonx's `main` dates from 2026-10-10), and so does ours. Solaceonx's networks were also
+trained on those numbers (2026-10-12).
+
 #### Solaceonx/pokemon_go: a rule-based bot, a trained one and a search
 
 [Solaceonx/pokemon_go](https://github.com/Solaceonx/pokemon_go) is a 3v3 bot in its own Python simulator,
@@ -1652,6 +1656,20 @@ from the Planner's:
 
 In these 8 battles the Learner's gains are spread over the decisions its network makes (shields, throws,
 switches), not one repeated weakness of our bot.
+
+**With their rules in our bot's search.** Their engine has no free switch after a charged move and no
+waiting, but our bot's search used our rules. `--their-rules` turns both off in our engine for the run
+(`Battle.FREE_SWITCH` and `Battle.WAITING`, on by default), and the same 400 battles were played again,
+with the same teams and dice:
+
+| Our bot's search | Won-lost-tied | Win rate | Pairs won both / lost both / split |
+|---|---|---|---|
+| our rules | 177-223-0 | 44.2% ± 2.3% | 33 / 56 / 111 |
+| their rules | 190-209-1 | 47.6% ± 2.5% | 44 / 54 / 102 (p = 0.36) |
+
+Battle by battle, planning with their rules is +3.4 ± 2.9 points: 68 battles turned into wins and 55 into
+losses. The rule mismatch may explain part of the gap, but that change is within noise, and so is the
+Learner's remaining lead.
 
 #### yangxinruo/pogo_battle_sim: a hand-written 3v3 policy
 

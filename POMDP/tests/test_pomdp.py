@@ -300,7 +300,11 @@ class BattleTests(unittest.TestCase):
     def test_every_planner_shields_blind(self):
         # The same randomness gives the same shield call, whichever move is really coming.
         from mango_pomdp.match import make_player
-        for name in ("planner-list", "planner-list-mirror-20", "pomcp-list-mixed", "equilibrium-list", "pomcp-list-both"):
+        from mango_pomdp.opponent_model import default_model
+        names = ["planner-list", "planner-list-mirror-20", "equilibrium-list", "pomcp-list-both"]
+        if default_model() is not None:   # fitted on your local recordings; a fresh clone has none
+            names.append("pomcp-list-mixed")
+        for name in names:
             b = Battle([[mon("registeel"), mon("medicham")], [mon("swampert"), mon("azumarill")]], seed=0)
             bot = make_player(name, gd, prior, 1, rollouts=6, teams=[])
             bot.start(0)

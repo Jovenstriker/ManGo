@@ -66,12 +66,44 @@ This opens http://127.0.0.1:8228 in your browser. On the page:
 3. Play turn by turn or in real time.
 
 The page shows only what your screen would show in the game: their bench stays hidden until it comes
-in. In real time, the bot never thinks longer than a turn, half a second: it stops searching early rather
-than hold up the battle. Options:
+in. In real time, the bot stops searching after half a second, one turn, rather than hold up the battle
+longer. Options:
 
 - `--phone` also serves the page on your Wi-Fi, so you can play from your phone.
 - `--port` picks another port.
 - `--no-open` doesn't open a browser.
+
+## Real time on your phone
+
+You can play the bot in real time on a phone, Android or iPhone, in two ways.
+
+**Served from your computer (the stronger bot).** Run
+
+    python3 -m experiments.arena --phone
+
+and open the address it prints for your phone, `http://<your computer's address>:8228/`, in the phone's
+browser (Chrome on Android). The phone has to be on the same Wi-Fi. If your computer asks whether Python
+may accept incoming connections, allow it. The page is on your phone, but the bot thinks on your computer,
+at your computer's speed. Anyone on your Wi-Fi can open the page while it runs.
+
+**The website** (https://jovenstriker.github.io/ManGo/, or your own copy). There's nothing to install, but
+the bot runs inside the phone's browser, which is much slower than a computer. In the same half second it
+does fewer rollouts, so it plays weaker. On a slow enough phone it can't fit two rounds of rollouts, and then
+it plays its default move.
+
+**Adjusting it for real time:**
+
+- **Opponent thinking.** In real time, each decision stops at half a second whatever you pick here, so a
+  higher setting only helps where the device can use it: from your computer, pick the highest. The battle
+  waits while the bot thinks, though. If it stutters each time the bot decides, as it can on the website on a
+  phone, pick a lower setting.
+- **Coach.** The coach is a second planner, thinking on every turn you're free. It adds its own wait to
+  each turn, so turn it off for the smoothest real-time battle.
+- **Speed.** Half speed and quarter speed give you more time. The bot's half second stays the same.
+- **Keep the page in front.** Switching apps or locking the phone pauses a real-time battle. Tap the battle
+  to resume.
+- **Your own code.** Add `ms=` to the bot's name, as in `pomcp-list-both-all:z_switch=2,ms=500`, to give it
+  any time limit (see the settings under How it works).
 
 ## Test your own bot against it
 
@@ -225,6 +257,7 @@ the opponent could afford, never which move it is.
 | `fpu` | the value an untried action starts with |
 | `z_switch` | how many standard errors a switch must win by |
 | `ms` | the most milliseconds a decision may take |
+| `rollouts` | its rollouts, in place of the `rollouts` it was given, so two bots in one match can differ |
 
 **Real time.** With `ms`, each decision searches until it has done its rollouts or its time is nearly up,
 whichever comes first. If the time allows fewer than two rounds of rollouts, it plays its default move.

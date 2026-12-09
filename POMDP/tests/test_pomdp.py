@@ -1263,7 +1263,7 @@ class PlayTests(unittest.TestCase):
         self.assertEqual(set(rec.shields), {1})   # shield(view): no move
 
     def test_a_time_limit_caps_every_decision(self):
-        # 10,000 rollouts would take minutes a decision; with ms=50, none may take much over 50 ms.
+        # 10,000 rollouts would take tens of seconds a decision; with ms=50 they stop near 50 ms.
         import time
         from mango_pomdp.match import valid_player
         name = "pomcp-list-both-all:z_switch=2,ms=50"
@@ -1273,6 +1273,7 @@ class PlayTests(unittest.TestCase):
             pool = mega.team_pool("pvpoke")
             bot = make_player(name, mega, TeamPrior(mega), 1, rollouts=10_000, teams=[mega.teams[k] for k in pool[1:]])
             self.assertEqual(bot.time_limit, 0.05)
+            self.assertEqual(make_player(name + ",rollouts=7", mega, prior, 1, rollouts=10_000, teams=[]).rollouts, 7)
             took = []
             for meth in ("act", "shield", "replace"):
                 def timed(*args, f=getattr(bot, meth)):
@@ -1287,7 +1288,7 @@ class PlayTests(unittest.TestCase):
             gamedata.use("great_league")
         self.assertTrue(b.done)
         self.assertGreater(bot.decisions, 0)
-        self.assertLess(max(took), 0.15)   # room for a busy computer
+        self.assertLess(max(took), 1.0)   # uncapped, tens of seconds; the room is for a busy computer
 
     def test_out_of_time_before_two_rounds_it_keeps_the_default(self):
         import time

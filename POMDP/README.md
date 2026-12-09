@@ -1624,10 +1624,27 @@ All three bots played the same 100 battles in each pool, so they can be compared
   (the largest gap is 6 ± 6.5 points). A sign test on the pairs won both ways against those lost both ways puts each
   lead below p = 0.05.
 - **On their teams**, the Learner is the hardest opponent. It does 17 ± 5 points better against our bot than
-  the Planner does on the same battles, and 11.5 ± 5.5 better than the Engine. At 43% our bot is behind
-  it, though not clearly below 50% (9 pairs won both ways, 16 lost both; p = 0.23). Those teams come from
-  that project's own team search, and its notes measure its bots on them. We haven't checked why the
-  Learner is so much stronger there than on our teams.
+  the Planner does on the same battles, and 11.5 ± 5.5 better than the Engine. After the first 100 games
+  (43%) the gap wasn't yet clear, so we played 300 more on new pairs of their teams (seeds 2–7). Those
+  came out 134-166, 44.7% ± 2.6%, the same as the first 100. Over all 400 games the Learner beats our
+  bot: 177-223-0, 44.2% ± 2.3%, with 33 pairs won both ways against 56 lost both (sign test p = 0.019).
+  Those teams come from that project's own team search, and its notes measure its bots on them. We
+  haven't checked why the Learner is so much stronger there than on our teams.
+
+**Where the Learner gains.** We replayed 8 of the battles our bot won against the Planner but lost to the
+Learner (the same seeds reproduce them exactly). In each, we found the Learner's first choice that differs
+from the Planner's:
+
+- **A switch** (3 battles): out of a losing matchup on an ordinary turn, to keep a Pokémon and its energy
+  for later.
+- **Its own shield** (3 battles): saving one the Planner would have used, or using one the Planner
+  wouldn't.
+- **Throw timing** (2 battles): an expensive move thrown early instead of a bait. Our bot shielded
+  neither. The larger was Tinkaton's Gigaton Hammer, thrown with two shields up on each side: it took 93
+  of Hippowdon's 121 HP, where the Planner's bait in the same spot did 48.
+
+In these 8 battles the Learner's gains are spread over the decisions its network makes (shields, throws,
+switches), not one repeated weakness of our bot.
 
 #### yangxinruo/pogo_battle_sim: a hand-written 3v3 policy
 

@@ -16,7 +16,7 @@ Your recorded battles (the Battle Turns export) never go to GitHub. The experime
 look for a `Battle Turns` folder next to this one.
 
 MIT license (`LICENSE`). The data in `data/` comes from [PvPoke](https://github.com/pvpoke/pvpoke),
-under its MIT license.
+under its MIT license (`data/PVPOKE_LICENSE`).
 
     git clone https://github.com/Jovenstriker/mango-pomdp && cd mango-pomdp   # or POMDP/ in ManGo
     python3 -m experiments.duel medicham azumarill             # a 1v1, solved

@@ -1,6 +1,9 @@
 """Playing battles: building players by name and running one battle between two of them."""
 from __future__ import annotations
 
+import importlib.util
+import os
+
 from .battle import Battle
 from .gamedata import GameData, TopTeam
 from .planner import SWITCH_AT, Planner
@@ -32,7 +35,52 @@ def pomcp_settings(text: str) -> dict:
     return out
 
 
+class OutsideBot:
+    """A bot from someone's own file (a class named Bot, made as Bot(seed), with act(view), shield(view)
+    and replace(view), and optionally start(side) and observe(events)). Its shield call isn't told which
+    move is coming, as in the game: you only know that one is."""
+
+    def __init__(self, bot, name: str):
+        self.bot, self.name = bot, name
+
+    def start(self, side: int) -> None:
+        self.side = side
+        if hasattr(self.bot, "start"):
+            self.bot.start(side)
+
+    def observe(self, events) -> None:
+        if hasattr(self.bot, "observe"):
+            self.bot.observe(events)
+
+    def act(self, view):
+        return self.bot.act(view)
+
+    def shield(self, view, move) -> bool:
+        return bool(self.bot.shield(view))
+
+    def replace(self, view) -> int:
+        return self.bot.replace(view)
+
+
+_bot_files: dict[str, object] = {}
+
+
+def bot_file(path: str):
+    """The module in a bot's file, loaded once."""
+    full = os.path.abspath(path)
+    if full not in _bot_files:
+        spec = importlib.util.spec_from_file_location(os.path.splitext(os.path.basename(full))[0], full)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        if not hasattr(module, "Bot"):
+            raise ValueError(f"{path} has no class named Bot")
+        _bot_files[full] = module
+    return _bot_files[full]
+
+
 def valid_player(name: str) -> bool:
+    if name.endswith(".py"):
+        return os.path.isfile(name)
     name, _, settings = name.partition(":")
     base, _, switch_at = name.partition("@")
     if settings:
@@ -55,7 +103,11 @@ def make_player(name: str, gd: GameData, prior: TeamPrior, seed: int,
     switching (planner.SWITCH_AT); the default is any: every legal action, every free turn.
     A POMCP player's name can end in its settings after a colon, e.g. "pomcp-list-mixed:depth=4,lean=0.75"
     (POMCP_SETTINGS: tree depth, exploration c, prior lean on the rollout policy, fpu, and z_switch, the
-    bar a switch must clear: planner.Planner)."""
+    bar a switch must clear: planner.Planner).
+
+    A name ending in ".py" is the path to your own bot's file (OutsideBot)."""
+    if name.endswith(".py"):
+        return OutsideBot(bot_file(name).Bot(seed), name)
     full = name
     name, _, settings = name.partition(":")
     name, _, switch_at = name.partition("@")

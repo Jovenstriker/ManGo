@@ -1228,6 +1228,40 @@ class PlayTests(unittest.TestCase):
         self.assertTrue(any("YOU" in s and "THEM" in s for s in said))
         self.assertTrue(any("Shield" in a for a in asked))
 
+    def test_your_own_bot_from_a_file(self):
+        # example_bot.py, and a bot that records what it's handed: a shield call never learns the move.
+        import os
+        import tempfile
+        from mango_pomdp.match import OutsideBot, valid_player
+        self.assertTrue(valid_player("example_bot.py"))
+        self.assertFalse(valid_player("no_such_bot.py"))
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "recorder.py")
+            with open(path, "w") as f:
+                f.write("from mango_pomdp.battle import FAST\n"
+                        "class Bot:\n"
+                        "    def __init__(self, seed): self.shields, self.events, self.side = [], 0, None\n"
+                        "    def start(self, side): self.side = side\n"
+                        "    def observe(self, events): self.events += len(events)\n"
+                        "    def act(self, view): return FAST\n"
+                        "    def shield(self, *args): self.shields.append(len(args)); return True\n"
+                        "    def replace(self, view): return view.me.bench()[0]\n")
+            gamedata.use("mega_great_league")
+            try:
+                for name in ("example_bot.py", path):
+                    bot = make_player(name, mega, prior, 1)
+                    self.assertIsInstance(bot, OutsideBot)
+                    b = play(mega, [list(mega.teams[24].spec), list(mega.teams[2].spec)],
+                             [Heuristic("nuker", seed=1), bot], seed=2)
+                    self.assertTrue(b.done, name)
+                rec = bot.bot
+            finally:
+                gamedata.use("great_league")
+        self.assertEqual(rec.side, 1)
+        self.assertGreater(rec.events, 0)
+        self.assertTrue(rec.shields)
+        self.assertEqual(set(rec.shields), {1})   # shield(view): no move
+
 
 class ArenaTests(unittest.TestCase):
     """The browser simulator (experiments.arena), run without its pacing or its web server."""

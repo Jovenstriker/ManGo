@@ -6,7 +6,10 @@ what it believes is on the opponent's bench.
     python3 run_bot.py --bot-team "#3" --their-team "#10" --rollouts 96
 
 Teams are PvPoke's top Mega Great League teams, by their number in data/mega_great_league_top_teams.csv
-("#1" is the first). Any player name from mango_pomdp/match.py works for --bot and --opponent.
+("#1" is the first). Any player name from mango_pomdp/match.py works for --bot and --opponent, and so
+does the path to your own bot's file (see example_bot.py):
+
+    python3 run_bot.py --opponent my_bot.py
 """
 from __future__ import annotations
 
@@ -23,7 +26,9 @@ BOT = "pomcp-list-both-all:z_switch=2"
 
 def player_name(text: str) -> str:
     if not valid_player(text):
-        raise argparse.ArgumentTypeError(f"unknown player {text!r}; pick from {', '.join(PLAYERS)}")
+        if text.endswith(".py"):
+            raise argparse.ArgumentTypeError(f"no file {text!r}")
+        raise argparse.ArgumentTypeError(f"unknown player {text!r}; pick from {', '.join(PLAYERS)}, or a bot's .py file")
     return text
 
 
@@ -41,7 +46,7 @@ def narrate(gd, bot, events) -> None:
             print(f"{e.turn / 2:6.1f}s  {who}  {name} faints")
         else:
             continue
-        if e.side != bot.side and e.kind != "faint":
+        if e.side != bot.side and e.kind != "faint" and hasattr(bot, "belief"):   # your own bot has none to show
             b = bot.belief
             energy = ", ".join(f"{gd.species[s].name} {n}" for s, n in b.counter.energy.items())
             print(f"{'':16}the bot counts their energy: {energy or 'none yet'}")

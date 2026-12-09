@@ -1,6 +1,9 @@
 """Head to head: one player against another on random pairs of listed Mega Great League teams.
 
-    cd POMDP && python3 -m experiments.head_to_head pomcp-list-mixed planner-list-mixed --pairs 150 --rollouts 12
+    python3 -m experiments.head_to_head pomcp-list-mixed planner-list-mixed --pairs 150 --rollouts 12
+    python3 -m experiments.head_to_head my_bot.py "pomcp-list-both-all:z_switch=2" --pairs 20 --rollouts 48
+
+A player is a name from mango_pomdp/match.py or the path to your own bot's file (example_bot.py).
 
 Each pair of teams is played twice with the sides swapped, so team strength cancels, and each
 player's list prior leaves out its own team. With --unlisted it leaves out both teams, so
@@ -53,13 +56,13 @@ def main():
     args = ap.parse_args()
     for name in (args.a, args.b):
         if not valid_player(name):
-            raise SystemExit(f"unknown player {name!r}")
+            raise SystemExit(f"no file {name!r}" if name.endswith(".py") else f"unknown player {name!r}")
     start = time.time()
     with ProcessPoolExecutor(args.workers) as pool:
         xs = list(pool.map(game, [(args.a, args.b, k, args.rollouts, args.unlisted) for k in range(args.pairs)],
                            chunksize=2))
     m = sum(xs) / len(xs)
-    se = math.sqrt(sum((x - m) ** 2 for x in xs) / (len(xs) - 1) / len(xs))
+    se = math.sqrt(sum((x - m) ** 2 for x in xs) / (len(xs) - 1) / len(xs)) if len(xs) > 1 else float("nan")
     print(f"{args.a} vs {args.b}, {args.rollouts} rollouts{', teams unlisted' if args.unlisted else ''}: "
           f"{m:.3f} ± {se:.3f} over {len(xs)} team pairs × 2 sides ({time.time() - start:.0f}s)")
 

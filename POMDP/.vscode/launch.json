@@ -19,6 +19,24 @@
       "console": "integratedTerminal"
     },
     {
+      "name": "Your bot against ours: win rate",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "experiments.head_to_head",
+      "args": ["example_bot.py", "pomcp-list-both-all:z_switch=2", "--pairs", "10", "--rollouts", "48"],
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal"
+    },
+    {
+      "name": "Your bot against ours: watch a battle",
+      "type": "debugpy",
+      "request": "launch",
+      "program": "${workspaceFolder}/run_bot.py",
+      "args": ["--opponent", "example_bot.py", "--rollouts", "48"],
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal"
+    },
+    {
       "name": "Bot against bot",
       "type": "debugpy",
       "request": "launch",

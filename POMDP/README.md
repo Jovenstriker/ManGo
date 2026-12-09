@@ -28,10 +28,11 @@ the `planner-list-mirror` bots, which otherwise falls back to slower Python. On 
 2. Install the Python extension if VS Code asks.
 3. Pick a Python 3.10+ interpreter (Command Palette > "Python: Select Interpreter").
 
-The Run and Debug panel then has four ready-made launch configurations (in `.vscode/launch.json`):
+The Run and Debug panel then has ready-made launch configurations (in `.vscode/launch.json`):
 
 - **Watch the bot play a battle**
 - **Play against the bot in your browser**
+- **Your bot against ours: win rate** and **Your bot against ours: watch a battle**
 - **Bot against bot**
 - **Run the tests**
 
@@ -71,6 +72,44 @@ in. Options:
 - `--port` picks another port.
 - `--no-open` doesn't open a browser.
 
+## Test your own bot against it
+
+Write your bot as a Python file in the `mango-pomdp` folder. `example_bot.py` is a simple one to start
+from:
+
+    cp example_bot.py my_bot.py
+
+A bot is a class named `Bot`, made as `Bot(seed)`, with three methods:
+
+- `act(view)`: your Pokémon is free to act. Return one of `view.legal_actions()`: `FAST`, `CHARGED(i)`,
+  `SWITCH(i)` or `WAIT`, from `mango_pomdp.battle`.
+- `shield(view)`: a charged move is coming at you. Return `True` to shield. As in the game, you aren't told
+  which move it is.
+- `replace(view)`: your Pokémon fainted. Return who comes in next, one of `view.me.bench()`.
+
+Two more are optional: `start(side)`, called before the battle, and `observe(events)`, called after each
+turn with what both players saw happen. Use `observe` to count the opponent's energy from their fast moves.
+
+`view` holds only what a player sees on the screen: your own team in full; their active Pokémon, its HP
+and buffs, their shields and how many Pokémon they have left. Their energy, their bench and the moves they
+haven't used aren't in it. The top of `example_bot.py` lists what's there. (`view._b` is the whole battle,
+hidden parts included. A fair bot leaves it alone.)
+
+Then play your bot against ours:
+
+    python3 -m experiments.head_to_head my_bot.py "pomcp-list-both-all:z_switch=2" --pairs 20 --rollouts 48
+
+This plays random pairs of PvPoke's top teams. Each pair is played twice with the teams swapped, so
+neither side gains from the stronger team. It prints your bot's win rate (a tie counts half) and its
+standard error. More `--pairs` gives a closer estimate, and `--workers` sets how many processes to use.
+
+To watch one battle, narrated from our bot's side:
+
+    python3 run_bot.py --opponent my_bot.py
+
+In VS Code, the two **Your bot against ours** configurations run these with `example_bot.py`. Change the
+file name in `.vscode/launch.json` to yours. Breakpoints in your bot work in **watch a battle**.
+
 ## Use it in your own code
 
 Put your script in the `mango-pomdp` folder, next to `run_bot.py`, and Python finds the package:
@@ -96,24 +135,15 @@ print({0: "the bot wins", 1: "the baiter wins", -1: "a tie"}[battle.winner])
 - **`teams`:** the list of teams it expects its opponent to pick from.
 - **`listed_share`** (optional): the chance it gives the opponent's team being on that list at all.
 
-**To put your own player against the bot,** give it three methods, like the classes in
-`mango_pomdp/policies.py`:
-
-- `act(view)`: returns its action for the turn.
-- `shield(view, move)`: returns whether to shield.
-- `replace(view)`: returns which Pokémon comes in after a faint.
-
-`view` is a `battle.View`: only what a player can see. Its `legal_actions()` lists the moves allowed.
+`make_player` also takes the path to your own bot's file, as in `make_player("my_bot.py", gd, prior, seed=2)`.
 
 ## Bot against bot
 
+The same command puts any two players against each other, and prints the first one's win rate:
+
     python3 -m experiments.head_to_head "pomcp-list-both-all:z_switch=2" planner-list --pairs 20 --rollouts 48
 
-This plays random pairs of PvPoke's top teams. Each pair is played twice with the teams swapped, so
-neither side gains from the stronger team. It prints the first player's win rate. `--workers` sets how
-many processes to use.
-
-**Players you can name** here, in `run_bot.py` and in `make_player`:
+**Players you can name** here, in `run_bot.py` and in `make_player`, besides your own bot's file:
 
 - `random`;
 - the heuristic styles `shielder`, `baiter`, `nuker` and `casual`;
@@ -197,6 +227,7 @@ the opponent could afford, never which move it is.
 ## Layout
 
     run_bot.py                 watch the bot play one battle
+    example_bot.py             a simple bot to copy and make your own
     mango_pomdp/battle.py      the battle simulator, and View: what a player sees
     mango_pomdp/gamedata.py    Pokémon, moves, types and the damage formula, from PvPoke's data in data/
     mango_pomdp/team_prior.py  the prior over a team and its movesets, and over PvPoke's list of top teams

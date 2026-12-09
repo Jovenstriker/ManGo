@@ -19,9 +19,6 @@ MIT license (`LICENSE`). The data in `data/` comes from [PvPoke](https://github.
 under its MIT license (`data/PVPOKE_LICENSE`).
 
     git clone https://github.com/Jovenstriker/mango-pomdp && cd mango-pomdp   # or POMDP/ in ManGo
-    python3 -m experiments.duel medicham azumarill             # a 1v1, solved
-    python3 -m experiments.duel medicham azumarill --grid      # all 9 shield scenarios
-    python3 -m experiments.meta --top 12                       # every 1v1 among the top 12
     python3 -m experiments.demo --seed 3 --opponent nuker      # a 3v3 battle, narrated
     python3 -m experiments.tournament --games 150              # 3v3 win rates
     python3 -m experiments.top_teams select                    # pick a top Mega Great League team
@@ -29,18 +26,11 @@ under its MIT license (`data/PVPOKE_LICENSE`).
     python3 -m experiments.play --hints                        # play a 3v3 against the planner
     python3 -m unittest discover tests
 
-The work starts with 1v1s, which can be solved exactly, then builds up to full 3v3 battles with
-hidden teams.
+The subject is full 3v3 battles, where the opponent's team, moves, energy and play style are hidden.
 
-## Solving 1v1 matchups
+## Battle rules
 
-A 1v1 like PvPoke's sandbox has both movesets known and 0–2 shields each. Both Pokémon fast
-move to build energy. Each time a fast move finishes, its player picks one more fast move or a
-charged move it can afford now; holding energy is just picking the fast move again. When a charged
-move comes in, the defender picks whether to shield. Winning is pacing: how many fast moves
-before each throw, which move to throw, and which hits to shield.
-
-**Rules.** `battle.py` follows PvPoke's
+`battle.py` follows PvPoke's
 [guide to fast move registration](https://pvpoke.com/articles/strategy/guide-to-fast-move-registration/):
 
 - A fast move's damage and energy register on its last turn, duration − 1 turns after it's
@@ -56,61 +46,11 @@ before each throw, which move to throw, and which hits to shield.
   Pokémon is, without a shadow's attack bonus or any buffs (equal is a coin flip). A Pokémon
   knocked out by the first one doesn't throw its own.
 
-The results below were computed before the 2026-11-30 fix to the order of fast and charged moves,
-and haven't been rerun. The fix only changes a battle when a throw meets a fast move that would
+Some of the earlier results below were computed before the 2026-11-30 fix to the order of fast and
+charged moves, and haven't been rerun. The fix only changes a battle when a throw meets a fast move that would
 knock out its user, or a throw knocks out a Pokémon whose fast move was still going. The same goes
 for the change to the switch timer (every charged move takes 10 s off both) and to the baiter
 (credible baits only). Arena battles saved under earlier rules are left out of `opponent_model --arena`.
-
-**The game.** With energy counted (ManGo's job), nothing is hidden in a 1v1. But both players
-choose each turn's action at the same time, which makes it a finite zero-sum stochastic game.
-Because cooldowns reset after every charged move, a state is just HP, energy, shields and buff
-stages for both sides, plus where the turn falls in the fast-move rhythm (turns since the last
-charged move, mod the lcm of the two durations). `duel.py` solves it by memoized backward
-induction:
-
-- a max/min node when only one side can choose;
-- a matrix game, solved for its mixed equilibrium, when both can;
-- a max/min node for each shield decision;
-- chance nodes for buff rolls and CMP ties.
-
-The payoff is 0.9 × result + 0.1 × HP% margin. Any win beats any loss, and among wins, more HP
-left is better. PvPoke's battle rating is 500 + 500 × margin, so the two line up.
-
-**Speed.** `duel.c` is the same solver in C. It's compiled on first use and cached in
-`~/Library/Caches/ManGo-pomdp`; without a compiler, `make_duel` falls back to Python. The tests
-require the two to agree exactly.
-
-| Matchup | States | C | Python |
-|---|---|---|---|
-| Medicham vs Azumarill, 1-1 shields | 0.4M | 0.2 s | 50 s |
-| Medicham vs Azumarill, all 9 shield scenarios | 1.8M | 1.1 s | about 280 s |
-| Melmetal vs Altaria, 2-2 (the heaviest so far; random buffs multiply states) | 23M | 17 s | — |
-
-**Checks.** Playing the solution in the simulator reproduces the solver's value exactly. The
-solution also can't be exploited: against every heuristic style and a random player, from
-either side, it scores at least the game value.
-
-**What it finds.**
-
-- *Medicham vs Azumarill, 1-1:* Azumarill wins either way. But optimal Medicham holds its energy
-  for 11 turns and throws Dynamic Punch at 100, finishing at a 335 rating against the baiter
-  heuristic's 291.
-- *Medicham vs Azumarill, 2-0:* optimal play wins (730) where the heuristic loses (416).
-- *All 66 pairs among the top 12, 1-1 shields* (`experiments.meta --top 12`):
-  - Optimal play changes the winner in 12 of 66 matchups, compared with both sides playing the
-    baiter heuristic.
-  - A solved player facing the heuristic gains 46 rating points on average (median 12, max 456).
-  - Only 2 matchups need a mixed strategy on the optimal line; the rest are pure.
-- *The biggest swing, Corviknight vs Shadow Hydreigon:* 650 with optimal play, 194 with the
-  heuristic. Both sides farm to 100 energy and throw back to back. Corviknight resists Dragon
-  Breath and Fly, so it survives the exchange. The heuristic spends its energy baiting with Air
-  Cutter instead.
-
-**Next for 1v1.** The opponent's moveset is the hidden information left (until they throw).
-Each moveset hypothesis is its own solved game. So the natural next step is a QMDP-style player
-that weights each hypothesis's action values by the belief. The same per-hypothesis values also
-measure what knowing their moves is worth.
 
 ## 3v3 battles as a POMDP
 
@@ -320,8 +260,7 @@ What this says:
   as `planner` does (0.827), with the best result against baiter.
 - **There's real value in information left to capture.** The oracle wins 8 points more.
   Telling apart what it gains from knowing the team and moves versus knowing the style is the
-  obvious next ablation. The 1v1 solver offers a cleaner way in: with the opponent's moveset as
-  the only hidden information, it can measure exactly what knowing their moves is worth.
+  obvious next ablation.
 
 ## Picking a team from PvPoke's top Mega Great League teams
 
@@ -876,9 +815,11 @@ that can't be its big move, cheap hits into a resist, constant switching.
 Two changes, both in `planner.py` and off by default:
 - **"mirror" opponent** (`styles=("mirror",)`): the rollouts play you as the planner's own default
   policy, the credible-bait baiter with throw timing and catching, instead of guessing a style.
-- **Exact endgame** (`endgame=True`): with one Pokémon left on each side, it plays the 1v1 solver's
-  equilibrium (their moves as seen, the rest from the belief), which assumes only that they play
-  their best. Pokémon whose form changes mid-battle are left to the planner.
+- **Exact endgame** (`endgame=True`): with one Pokémon left on each side, the rest of the battle is
+  a one-on-one game with nothing hidden but their unseen moves. `duel.py` solves it exactly, by
+  backward induction over HP, energy, shields and buffs, with a mixed equilibrium on turns where both
+  sides choose at once. The bot plays that solution (their moves as seen, the rest from the belief),
+  which assumes only that they play their best. Pokémon whose form changes mid-battle are left to the planner.
 
 `planner-list-mirror` has both. Measured:
 
@@ -1173,7 +1114,7 @@ is 2, so your record against them started over.
 - **The planners and POMCP bots** search the shield with each rollout drawing the incoming move
   from what that version of you could afford and would throw. `pomcp-list-both` already did this;
   now it lives in `Planner.shield`.
-- **The 1v1 endgame solver** shields as if your hardest affordable hit were coming.
+- **The endgame solver** shields as if your hardest affordable hit were coming.
 - **The belief** reads your shields against the hardest hit it could have thrown (each charged
   event carries `worst_damage`).
 - **The arena coach** gives one blind answer.
@@ -1181,7 +1122,7 @@ is 2, so your record against them started over.
 Two things are still informed:
 - the learned opponent model (`learned-player`) uses features of the actual move, though it was
   fitted on people's blind decisions;
-- the 1v1 solver models shields as seeing the move, so its throws undervalue baits a little.
+- the endgame solver models shields as seeing the move, so its throws undervalue baits a little.
 
 **The top bots again, everyone blind.** These are the same 100 team pairs and seeds as the last
 section (from 50000), at 12 rollouts. `experiments.blind_report` reports them. `pomcp-list-mirror-20`
@@ -1492,88 +1433,6 @@ Rock Slide 75/45 → 70/40, ...). In these games the bot takes PvPoke's numbers 
 same battles). With PvPoke's numbers none were refused, and the mirror matched PvPoke's HP and energy
 before syncing on all but 0.4 turns a game (nearly all a fainted Pokémon's energy).
 
-### GoBattleSim: a second engine, and its 1v1 AI
-
-[GoBattleSim](https://github.com/biowpn/GoBattleSim-Engine) is an open-source simulator (GPL-3, C++, last
-updated 2020). Its PvP mode is a 1v1 with a hand-written policy, PVP_ADVANCE:
-
-- a fast move that knocks the opponent out comes first;
-- with the energy for its better move (more damage per energy), it throws its cheaper move instead while the
-  opponent has a shield (a bait);
-- with only the cheaper move affordable, it throws that if it knocks the opponent out or if the opponent's
-  next fast move would knock it out;
-- it shields every charged move while it has shields.
-
-`experiments.vs_gobattlesim` takes the binary you build from GoBattleSim's repository (nothing of it is
-copied here). It runs every pair of the top 20 Great League Pokémon (PvPoke's recommended movesets, one form
-per species) at 0, 1 and 2 shields: 570 battles.
-
-**Same battles in both engines.** Both sides play PVP_ADVANCE, in GoBattleSim and in our engine (with a
-line-by-line port). Both engines get the same stats and move numbers, and only what both model: no form
-changes, and no stat change with a chance below 100%.
-
-| | Battles | Share |
-|---|---|---|
-| Same winner | 544 | 95% |
-| Same HP left, exactly | 124 | 22% |
-| ... or once the fast move PvPoke cancels is counted (below) | 441 | 77% |
-
-All 129 remaining differences come from two rules where GoBattleSim differs from PvPoke (and our engine):
-
-- **When a fast move's damage lands** (123 battles). GoBattleSim deals it on the turn the move starts.
-  PvPoke deals it on the move's last turn, after any charged move thrown in between. A charged move that knocks
-  out a Pokémon partway through its fast move cancels that move in PvPoke. In GoBattleSim it has already
-  landed, which accounts for the 317 battles in the last row of the table. The same rule also decides:
-  - which fast moves land before the knockout (50 battles);
-  - whether a fast move lands before or after a guaranteed stat change (30 battles; Melmetal's Thunder Shock
-    does 4 before Sableye's Drain Punch raises its Defense, 3 after);
-  - whether a charged move goes off before a fast move that would knock out its thrower (37 battles; checked
-    by hand on three). Our engine did it GoBattleSim's way until the 2026-11-30 fix above;
-  - 6 battles that end in a tie or within a few HP.
-- **CMP** (6 battles). GoBattleSim compares Attack with the shadow bonus, PvPoke without it. In all 6, a
-  shadow Pokémon goes first in one engine and second in the other.
-
-**Against PVP_ADVANCE**, in our engine, every matchup from both seats (380 battles per row and shield setting;
-PVP_ADVANCE against itself is 50% and a 500 rating by symmetry). "Solved" is the exact 1v1 solution
-(`duel.py`), the way our bots play whenever one Pokémon is left on each side.
-
-| Player | 0-0 shields | 1-1 | 2-2 |
-|---|---|---|---|
-| solved | 54.6% win rate, rating 519 | 64.6%, 557 | 63.3%, 545 |
-| baiter (our heuristic) | 50.4%, 497 | 48.3%, 485 | 41.3%, 440 |
-
-Solving the matchup adds 13–15 points of win rate with shields and 5 without. Shields are probably where
-PVP_ADVANCE's fixed rules leave the most: it shields every charged move however small, and always baits
-while you have a shield. Our baiter heuristic is no better than PVP_ADVANCE, and worse at 2-2 (41%).
-
-### A published reinforcement-learning agent (1v1, no shields)
-
-[Pokemon Go Battle League Simulator RL Agent](https://github.com/elbyswim/go-battle-league-simulator) (2022) is a
-DQN (deep Q-network) for a 1v1 with fixed movesets, no shields and no switching. Its own battle model has no types
-or STAB, and its training Pokémon are the 9 in its `pokemon.csv`, each given random moves. The project ships no
-trained weights. `experiments.vs_rl_agent` takes a clone of it (nothing is copied here; it has no license) and
-trains the agent with the project's own `buffer_learn`, using `main.py`'s settings and its random training
-opponent. Then the agent plays in our engine. Each free turn it gets the 12 numbers it was trained on (for each
-side: HP, energy, turns until it can act, and the damage of each of its moves against the other) and plays its
-highest-valued legal action: wait, fast move, or a charged move. The opponents are the top 20 Great League
-Pokémon with recommended movesets, every pair from both seats, at 0 shields: 380 battles per row.
-
-| Agent trained for | In its own model, vs its random opponent | In ours: best of our players vs it | Random player vs it |
-|---|---|---|---|
-| 200 episodes (`main.py`) | wins 0% | 100%, rating 998 | 100%, 997 |
-| 2,000 | 0% | 100%, 1000 | 100%, 1000 |
-| 20,000 | 12% | 99.2% (PVP_ADVANCE), 806 | 97.8%, 774 |
-
-With `main.py`'s 200 episodes the agent learns to wait forever: waiting's Q-value comes out just above the fast
-move's (0.237 against 0.219 on a typical state), so it never attacks. The same happens at 2,000 episodes. After
-20,000 it attacks and wins 12% in its own model against a random opponent, and here it still loses about 98% of
-battles to every player we have, the random one included. For scale, against the solved player our
-heuristics win 45–46% and the random player 33%. This agent isn't a usable benchmark for move timing as
-published. A fair test of the approach would retrain it in a full battle model.
-
-[PVPium](https://www.pvpium.com/battle-simulator/)'s "3v3 Pro" AI also runs in the browser, but the site's terms
-reserve its code and prohibit reverse engineering, so it isn't tried here without its owner's permission.
-
 ### Two published 3v3 bots, each in its own engine
 
 Two open projects have bots that play a full 3v3 Great League battle. Neither has a license, so nothing of
@@ -1590,6 +1449,10 @@ all 800 games:
 All of these games use the move numbers from before PvPoke's 2026-12-06 rebalance. Both projects' data
 predate it (Solaceonx's `main` dates from 2026-10-10), and so does ours. Solaceonx's networks were also
 trained on those numbers (2026-10-12).
+
+A third 3v3 AI, [PVPium](https://www.pvpium.com/battle-simulator/)'s "3v3 Pro", also runs in the browser,
+but the site's terms reserve its code and prohibit reverse engineering, so it isn't tried here without its
+owner's permission.
 
 #### Solaceonx/pokemon_go: a rule-based bot, a trained one and a search
 
@@ -1744,7 +1607,7 @@ It is online at https://jovenstriker.github.io/ManGo/ (GitHub Pages, from the `g
     scripts/stream_fixtures.py a tournament stream's per-phone ManGo reads, gathered for battle-turns
     mango_pomdp/gamedata.py    types, moves, damage formula
     mango_pomdp/battle.py      the simulator and the player's View
-    mango_pomdp/duel.py        the exact 1v1 solver, the player that plays its solution, and CDuel
+    mango_pomdp/duel.py        the exact endgame solver (one Pokémon left on each side), and the player of its solution
     mango_pomdp/duel.c         the same solver in C
     mango_pomdp/timeline.py    a battle drawn as text, like PvPoke's timeline
     mango_pomdp/team_prior.py  the structured team and moveset prior, and the prior over a list of teams
@@ -1755,8 +1618,7 @@ It is online at https://jovenstriker.github.io/ManGo/ (GitHub Pages, from the `g
     mango_pomdp/match.py       building players by name, playing one battle
     mango_pomdp/battle_turns.py  your recorded battles (local Battle Turns): rebuilt HP, opponent decisions in context
     mango_pomdp/opponent_model.py  how your opponents shield, throw, switch and pick, learned from Battle Turns
-    experiments/               duel.py (one 1v1, solved), meta.py (every 1v1 among the top N),
-                               tournament.py (3v3 win rates), demo.py (one narrated 3v3 battle),
+    experiments/               tournament.py (3v3 win rates), demo.py (one narrated 3v3 battle),
                                top_teams.py (pick one of PvPoke's top teams and plan against the rest),
                                my_battles.py (your own battles, replayed with the planner),
                                recorded_battles.py, recorded_paths.py (the same from Battle Turns, local),
@@ -1773,9 +1635,7 @@ It is online at https://jovenstriker.github.io/ManGo/ (GitHub Pages, from the `g
                                results in data/local/results/), divergence.py (the final games replayed,
                                split by where two bots' games first differ),
                                vs_pvpoke.py with pvpoke_bridge.js (the bot against PvPoke's Trainer Battle AI,
-                               in PvPoke's engine), vs_gobattlesim.py (the same 1v1s in GoBattleSim and ours;
-                               its AI against ours), vs_rl_agent.py (a published DQN agent, 1v1, no shields),
-                               vs_pogo.py (Solaceonx/pokemon_go's three 3v3 bots, in its engine),
+                               in PvPoke's engine), vs_pogo.py (Solaceonx/pokemon_go's three 3v3 bots, in its engine),
                                vs_pogo_sim.py (yangxinruo/pogo_battle_sim's TeamPolicy, in its engine)
     tests/                     simulator, solver, prior, belief and planner checks
 
@@ -1785,8 +1645,8 @@ It is online at https://jovenstriker.github.io/ManGo/ (GitHub Pages, from the `g
   mega moves (the "+" moves; no listed team runs one). Only the planner waits; the heuristic
   styles always act when free.
   The 3v3 simulator has PvPoke's form changes for Mimikyu, Cramorant and Morpeko, but not
-  Aegislash or Minior, and the 1v1 solver has none. Everyone uses PvPoke's default CP 1500
-  IVs. The 1v1 solver ignores the 4-minute clock.
+  Aegislash or Minior, and the endgame solver has none (the planner plays those endgames).
+  Everyone uses PvPoke's default CP 1500 IVs. The endgame solver ignores the 4-minute clock.
 - **Opponents.** In the Great League tournament, opponents are the four heuristic styles, so
   "hard to exploit" is only tested against them: the lowest per-style win rate is a crude
   exploitability number. The Mega Great League experiment also plays the planner against

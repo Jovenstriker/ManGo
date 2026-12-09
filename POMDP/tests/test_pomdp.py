@@ -243,6 +243,26 @@ class BattleTests(unittest.TestCase):
         self.assertEqual((b.sides[1].mon.species.id, b.pause, b.turn), ("registeel", (), 1))
         self.assertEqual(b.view(0).legal_actions()[0], FAST)
 
+    def test_rules_without_the_free_switch_or_waiting(self):
+        # experiments.vs_pogo's --their-rules: no pause after a charged move, and a wait is a fast move.
+        try:
+            Battle.FREE_SWITCH = Battle.WAITING = False
+            b = Battle([[mon("medicham"), mon("azumarill")], [mon("swampert"), mon("registeel")]], seed=0)
+            b.sides[0].mon.energy = 100
+            b.step([Scripted([CHARGED(0)]), Scripted()])
+            self.assertEqual((b.turn, b.pause), (1, ()))
+            self.assertNotIn(WAIT, b.view(0).legal_actions())
+            b.step([Scripted([WAIT]), Scripted()])
+            medicham = b.sides[0]
+            self.assertEqual((medicham.busy_until, medicham.fast_due), (1 + medicham.mon.fast.turns, medicham.mon.fast.turns))
+        finally:
+            Battle.FREE_SWITCH = Battle.WAITING = True
+        b = Battle([[mon("medicham"), mon("azumarill")], [mon("swampert"), mon("registeel")]], seed=0)
+        b.sides[0].mon.energy = 100
+        b.step([Scripted([CHARGED(0)]), Scripted()])
+        self.assertEqual(b.pause, (0, 1))
+        self.assertIn(WAIT, b.view(0).legal_actions())
+
     def test_planner_shields_against_a_pokemon_that_just_switched_in_free(self):
         # Swampert throws; in the pause the opponent switches to Azumarill, which throws at once:
         # the planner decides on a shield against it.

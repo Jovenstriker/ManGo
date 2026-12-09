@@ -200,6 +200,10 @@ class Controller(Protocol):
 
 class Battle:
     __slots__ = ("sides", "turn", "clock", "done", "winner", "rng", "seen", "log", "last_charged", "tie", "pause", "replaced")
+    # Rules other engines lack, on as in the game. experiments.vs_pogo turns both off for the whole process to
+    # match Solaceonx/pokemon_go's engine: no free switch after a charged move, and no waiting (a wait is a fast move).
+    FREE_SWITCH = True
+    WAITING = True
 
     def __init__(self, teams: list[list[Mon]], seed: int | None = None, shields: int = SHIELDS, log: bool = True):
         self.sides = [Side(teams[0], shields), Side(teams[1], shields)]
@@ -296,7 +300,7 @@ class Battle:
                 continue   # a switch costs the turn: the incoming Pokémon acts next turn
             if kind == "charged" and 0 <= arg < len(side.mon.charged) and side.mon.energy >= side.mon.charged[arg].energy:
                 queued.append((s, arg))
-            elif kind == "wait":
+            elif kind == "wait" and self.WAITING:
                 side.busy_until = t + 1   # idle: free again next turn
             else:
                 side.fast_due = t + side.mon.fast.turns - 1
@@ -452,7 +456,8 @@ class Battle:
             self.winner = -1 if score[0] == score[1] else (0 if score[0] > score[1] else 1)
         # After a charged move, shielded or not, the game pauses: a free switch for either side.
         # Not after a faint: the next turn starts with the replacement in.
-        self.pause = self._pause_sides() if charged_used and not self.done and not self.replaced else ()
+        self.pause = (self._pause_sides() if charged_used and self.FREE_SWITCH and not self.done and not self.replaced
+                      else ())
         self.replaced = ()
 
     def finish_replace(self, s: int, i: int, controllers: list[Controller]) -> None:
@@ -570,7 +575,7 @@ class View:
         acts = [FAST] + [CHARGED(i) for i, c in enumerate(me.mon.charged) if me.mon.energy >= c.energy]
         if me.switch_timer == 0:
             acts += [SWITCH(i) for i in me.bench()]
-        return acts + [WAIT]
+        return acts + [WAIT] if self._b.WAITING else acts
 
     # The battle, as the screen shows it.
     @property

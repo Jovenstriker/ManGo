@@ -18,6 +18,8 @@ differ from ours in two ways that matter to a player:
   - no free switch in the pause after a charged move (the game, PvPoke and our engine have one); our bot is
     never offered it, and can switch only on an ordinary turn, which costs the turn;
   - no waiting: a turn's action is a fast move, a charged move or a switch. Our bot's wait becomes a fast move.
+With --their-rules our engine drops both for the whole run (Battle.FREE_SWITCH and Battle.WAITING), so the bot's
+search plans with their rules instead of ours.
 
 Teams, one pool per run:
   ours    our PvPoke top teams without a form-changing Pokémon (their bots were trained and measured without
@@ -40,6 +42,7 @@ import sys
 import time
 from pathlib import Path
 
+from mango_pomdp.battle import Battle
 from mango_pomdp.gamedata import MAX_ENERGY, use
 from mango_pomdp.match import make_player
 from mango_pomdp.team_prior import TeamPrior
@@ -318,8 +321,15 @@ def main(argv=None):
     ap.add_argument("--bot", default="pomcp-list-both-all:z_switch=2")
     ap.add_argument("--rollouts", type=int, default=96)
     ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--first-pair", type=int, default=0,
+                    help="skip the pairs before this one (drawn all the same), to split one seed's pairs over processes")
+    ap.add_argument("--their-rules", action="store_true",
+                    help="our engine (the bot's search) without the free switch after a charged move or waiting")
     ap.add_argument("--out", type=Path, default=None)
     args = ap.parse_args(argv)
+    if args.their_rules:
+        Battle.FREE_SWITCH = Battle.WAITING = False
+    rules = "theirs" if args.their_rules else "ours"
 
     repo = args.repo.resolve()
     pogo = load_pogo(repo)
@@ -328,7 +338,9 @@ def main(argv=None):
     prior = TeamPrior(gd, top_n=len(gd.ranked))
     listed = [t for t in gd.teams if t.source == "pvpoke"]   # the teams our bot expects you to pick from
     specs = team_pool(args.pool, gd, pg, repo)
-    out_path = args.out or ROOT / "data" / "local" / "vs_pogo" / f"{args.opponent}_{args.pool}_seed{args.seed}.jsonl"
+    tag = "_their_rules" if args.their_rules else ""
+    part = f"_from{args.first_pair}" if args.first_pair else ""
+    out_path = args.out or ROOT / "data" / "local" / "vs_pogo" / f"{args.opponent}_{args.pool}{tag}{part}_seed{args.seed}.jsonl"
     out_path.parent.mkdir(parents=True, exist_ok=True)
     print(f"{len(specs)} teams in the {args.pool} pool; {args.bot} ({args.rollouts} rollouts) vs their {args.opponent}",
           flush=True)
@@ -338,12 +350,15 @@ def main(argv=None):
         for pair in range(args.pairs):
             a, b = rng.sample(range(len(specs)), 2)
             seed = rng.randrange(1 << 30)
+            if pair < args.first_pair:
+                continue
             for k_ours, k_theirs in ((a, b), (b, a)):
                 ours, theirs = specs[k_ours], specs[k_theirs]
                 known = [t for t in listed if t.spec != ours]
                 r = play(pogo, repo, pg, gd, prior, args.bot, args.opponent, ours, theirs, known, seed, args.rollouts)
                 r.update({"pair": pair, "pool": args.pool, "opponent": args.opponent, "ours": [s for s, _, _ in ours],
-                          "theirs": [s for s, _, _ in theirs], "bot": args.bot, "rollouts": args.rollouts, "seed": seed})
+                          "theirs": [s for s, _, _ in theirs], "bot": args.bot, "rollouts": args.rollouts, "seed": seed,
+                          "rules": rules})
                 out.write(json.dumps(r) + "\n")
                 out.flush()
                 score[r["winner"]] += 1

@@ -186,6 +186,37 @@ The same command puts any two players against each other, and prints the first o
 Names with `learned` or `mixed` in them need an opponent model fitted on recorded battles, which isn't
 included. The full list is `PLAYERS` in `mango_pomdp/match.py`.
 
+## Run it at 96 rollouts
+
+The experiments in `NOTES.md` ran the bot at 96 rollouts. The examples above use 48, which costs half as
+much and plays weaker. To run it as in the experiments, give it 96 wherever it takes `rollouts`:
+
+    python3 run_bot.py --rollouts 96
+    python3 -m experiments.head_to_head my_bot.py "pomcp-list-both-all:z_switch=2" --pairs 20 --rollouts 96
+
+- **In your own code:** `make_player("pomcp-list-both-all:z_switch=2", gd, prior, seed=1, rollouts=96, teams=...)`.
+- **In the bot's name:** `pomcp-list-both-all:z_switch=2,rollouts=96`. This overrides the `rollouts` the
+  command passes, so only this bot gets 96 even when the other player in the match is a POMCP bot too.
+- **In the arena:** pick 96 under how hard it thinks.
+
+**What 96 means.** `rollouts` counts rounds. Each round draws one guess at the opponent's team from the
+belief, then plays every candidate action once from that guess to the end of the battle, all with the same
+random seed. So at 96, a decision with four candidates is 384 simulated battles. The bot then compares
+each candidate with its default choice over the 96 paired results. It leaves the default only when the
+average gain is more than `z` standard errors: 1 for most options, 2 for a switch with `z_switch=2`, and 3
+for a switch or a wait at an unusual moment. If you write your own version, keep the pairing. Giving every
+candidate the same guess and seed in a round is what lets 96 rounds tell close options apart.
+
+**What it costs.** On an Apple M4 laptop with nothing else running, a decision at 96 rollouts took
+0.21 s at the median, 0.63 s at the 90th percentile and 0.9 s at the most. At 48 it took about half as
+long: 0.10, 0.34 and 0.56 s. Shields and picks after a faint were quicker in the same timing, under a quarter second at 96.
+Running several battles at once on one computer slows each decision.
+
+**In real time.** The arena's real time gives each decision half a second (see Real time on your phone).
+At 96 rollouts most decisions finish in that time; the slowest stop early and choose on the rounds they
+finished. For the most out of 96 in real time, serve the arena from a computer rather than use the website
+on a phone, and turn the coach off.
+
 ## Host your own copy of the website
 
 The website is the same arena, running entirely in the visitor's browser: Python in WebAssembly

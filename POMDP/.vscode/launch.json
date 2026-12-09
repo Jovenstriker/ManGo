@@ -1,0 +1,40 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Watch the bot play a battle",
+      "type": "debugpy",
+      "request": "launch",
+      "program": "${workspaceFolder}/run_bot.py",
+      "args": ["--opponent", "baiter", "--rollouts", "48"],
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal"
+    },
+    {
+      "name": "Play against the bot in your browser",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "experiments.arena",
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal"
+    },
+    {
+      "name": "Bot against bot",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "experiments.head_to_head",
+      "args": ["pomcp-list-both-all:z_switch=2", "planner-list", "--pairs", "10", "--rollouts", "48"],
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal"
+    },
+    {
+      "name": "Run the tests",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "unittest",
+      "args": ["discover", "tests"],
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal"
+    }
+  ]
+}

@@ -4,3 +4,4 @@ __pycache__/
 data/local/
 # The built browser arena (python3 -m experiments.build_web): generated from the code and data here.
 web/dist/
+.DS_Store

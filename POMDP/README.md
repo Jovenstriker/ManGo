@@ -4,14 +4,21 @@ An exploration of the AA228/CS238 project proposal *ManGo: Gotta Predict 'Em All
 Pokémon GO trainer battle as a POMDP and plan against an opponent whose team, moves, energy
 and play style are hidden.
 
-It's separate from the app. Nothing here is imported by `App/`, `PvPCore/` or `Extension/`,
+It's separate from the [ManGo app](https://github.com/Jovenstriker/ManGo), where this folder
+also lives, as `POMDP/`. Nothing here is imported by the app's `App/`, `PvPCore/` or `Extension/`,
 and nothing there is changed. It's Python 3.10+ (standard library only; `python3` on a Mac can
 be the system 3.9) with one C file for speed, compiled automatically when a C compiler is around.
 It has its own copy of PvPoke's data in `data/`. The link to ManGo is conceptual: ManGo's screen
 reader produces the observations a player gets, and its `OpponentTracker` does the energy
 counting that `belief.EnergyCounter` does here.
 
-    cd POMDP
+Your recorded battles (the Battle Turns export) never go to GitHub. The experiments that replay them
+look for a `Battle Turns` folder next to this one.
+
+MIT license (`LICENSE`). The data in `data/` comes from [PvPoke](https://github.com/pvpoke/pvpoke),
+under its MIT license.
+
+    git clone https://github.com/Jovenstriker/mango-pomdp && cd mango-pomdp   # or POMDP/ in ManGo
     python3 -m experiments.duel medicham azumarill             # a 1v1, solved
     python3 -m experiments.duel medicham azumarill --grid      # all 9 shield scenarios
     python3 -m experiments.meta --top 12                       # every 1v1 among the top 12

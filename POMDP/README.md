@@ -5,8 +5,13 @@ observable Markov decision process): it never sees your energy, your bench or th
 yet. So it keeps a belief about them and plans with Monte Carlo tree search over that belief.
 
 The bot is `pomcp-list-both-all:z_switch=2`, run at **96 rollouts** per decision. Every command below uses
-96. For real-time battles there's `pomcp-rt`: the same bot, also at 96, arranged to think while the battle
-waits (see Real time without cutting rollouts).
+96.
+
+**In real time, use `pomcp-rt`** (`pomcp-rt:rollouts=96`). It's the same bot with the same 96 rollouts,
+but it thinks while the battle waits, so once asked it answers in about a millisecond. The regular bot only
+starts thinking when asked. In real time it either holds up the turn for its search (0.2 s typically, up to
+0.9 s at 96 rollouts) or, given a time limit, cuts the search short. Your code has to call `pomcp-rt`'s
+`ponder` during the wait before each turn; see Real time without cutting rollouts.
 
 It began as the AA228/CS238 project *ManGo: Gotta Predict 'Em All*, and it's separate from the
 [ManGo app](https://github.com/Jovenstriker/ManGo). To try it without installing anything, play it at
@@ -144,8 +149,10 @@ its default move. A copy built from this code also offers `pomcp-rt`.
 - **Speed.** Half speed and quarter speed give you more time. The bot's time per decision stays the same.
 - **Keep the page in front.** Switching apps or locking the phone pauses a real-time battle. Tap the battle
   to resume.
-- **Your own code.** Add `ms=` to the bot's name, as in `pomcp-list-both-all:z_switch=2,ms=500`, to give it
-  any time limit (see the settings under How it works).
+- **Your own code.** Use `pomcp-rt` and call its `ponder` while you wait (Real time without cutting
+  rollouts). If your code can't call it during the wait, add `ms=` to the regular bot's name instead, as in
+  `pomcp-list-both-all:z_switch=2,ms=500`. That caps each decision's time by cutting its search short
+  (see the settings under How it works).
 
 ## Real time without cutting rollouts
 
@@ -155,6 +162,14 @@ starts thinking only when it's asked either holds up the turn or cuts its search
 happens while the battle waits. The reference code is `mango_pomdp/realtime.py`, about 250 lines on top of
 the regular bot. Run it as `pomcp-rt:rollouts=96`: 96 is its cap, the most rounds it plays for one
 decision.
+
+**Why it answers so fast.** It doesn't search any faster than the regular bot; it searches earlier. Before
+each turn the battle waits half a second, and 1.5 to 2 seconds after a charged move or a faint. During the
+wait nothing on screen changes, so the bot knows exactly what it will be asked and runs its rounds then. While
+its own fast move runs, it can't act, so it predicts the position it will face when the move ends and works
+on that over several waits. When the turn comes, its answer is a lookup in a search that's already done.
+Only a decision it didn't foresee, say because the opponent threw a charged move, needs new rounds, and
+those are capped at 100 ms.
 
 The method, for anyone building it into their own bot:
 
@@ -228,6 +243,11 @@ On an idle M4, in four battles with the arena's pacing, `pomcp-rt` had all 96 ro
 percentile and 100 ms at the most (`react`). Its shields, searched in full, took 174 ms at the median and
 349 ms at the most.
 
+Against Solaceonx's Engine, run as their live player runs it, `pomcp-rt` played 200 battles with the
+arena's pacing, four at a time on the M4 (`experiments/vs_pogo.py --paced`). It had searched all 11,730
+of its actions before it was asked, 95.5% of them with all 96 rounds. A typical battle's slowest answer took
+89 ms. One action in the 200 battles took more than 150 ms (0.61 s).
+
 ## Test your own bot against it
 
 Write your bot as a Python file in the `mango-pomdp` folder. `example_bot.py` is a simple one to start
@@ -292,7 +312,9 @@ print({0: "the bot wins", 1: "the baiter wins", -1: "a tie"}[battle.winner])
 - **`listed_share`** (optional): the chance it gives the opponent's team being on that list at all.
 
 `make_player` also takes the path to your own bot's file, as in `make_player("my_bot.py", gd, prior, seed=2)`.
-For the real-time bot, make `pomcp-rt` the same way and call its `ponder` while you wait (above).
+**In real time,** make `pomcp-rt` the same way and call its `ponder(view, seconds)` while the battle waits
+before each turn. `play_paced` in `experiments/real_time.py` is a complete real-time loop in about 30 lines.
+The line that matters is `bot.ponder(View(b, side), wait)` before each `b.step(players)`.
 
 ## Bot against bot
 

@@ -93,6 +93,8 @@ OPPONENTS = {
     "pomcp-list-both-all": "The same, and your switches and picks after a faint are in its search too",
     "pomcp-list-both-all:z_switch=2": "The same, but it switches only when its rollouts clearly favor it "
                                       "(2 standard errors, not 1): fewer switches into a bad matchup",
+    "pomcp-rt": "The same bot for real time: it thinks while the battle waits, never holding up a turn "
+                "(turn by turn it plays as the one above)",
     "equilibrium-list": "Each turn solved as a game against your best reply; no guess at how you play; shields blind",
     "planner-list-mixed": "Rollout planner, top teams, weighs five opponent styles",
     "pomcp-list-mixed": "POMCP: the same, with a search tree over its later decisions",
@@ -291,6 +293,8 @@ class Game:
             for bot in (self.foe, self.coach):
                 if hasattr(bot, "time_limit") and not bot.time_limit:
                     bot.time_limit = TURN_SECONDS
+        elif hasattr(self.foe, "react"):
+            self.foe.react = None   # the real-time bot, turn by turn: nothing is timed
         self.counter = EnergyCounter()
         self.cv = threading.Condition()
         # Your presses since the last turn.
@@ -354,7 +358,7 @@ class Game:
             o.observe(b.log)
         self._publish()
         if self.mode == "realtime":
-            self._sleep(COUNTDOWN)
+            self._wait(b, COUNTDOWN)
         with self.cv:
             self.phase = "play"
         mark, pause = time.monotonic(), 0.0
@@ -371,7 +375,7 @@ class Game:
                 self.hint = hint
             self._publish()
             if self.mode == "realtime":
-                self._sleep(pause - (time.monotonic() - mark))
+                self._wait(b, pause - (time.monotonic() - mark))
             elif not free and not pausing:
                 self._locked_turn()   # free turns wait in act() for your choice
             start = len(b.log)
@@ -462,6 +466,19 @@ class Game:
                 if left <= 0:
                     return
                 self.cv.wait(min(left, 0.05))
+
+    def _wait(self, b: Battle, secs: float) -> None:
+        """Real time: the wait before a turn. A bot that thinks ahead (realtime.RealTime) spends it
+        thinking, a slice at a time so that pausing or quitting still takes effect at once."""
+        end = time.monotonic() + secs
+        ponder = getattr(self.foe, "ponder", None)
+        if ponder is not None and self.pace:
+            view = View(b, 1)
+            while not self.stopped and not self.paused:
+                left = end - time.monotonic()
+                if left <= 0.005 or not ponder(view, min(left, 0.05)):
+                    break
+        self._sleep(end - time.monotonic())
 
     def _locked_turn(self) -> None:
         """Turn by turn: a turn your fast move is still going, shown for step_secs or until Next."""

@@ -1,4 +1,5 @@
-"""The arena, run by a browser instead of a server: no threads, and only `pomcp-list-both-all:z_switch=2`.
+"""The arena, run by a browser instead of a server: no threads, and only our bot, `pomcp-list-both-all:z_switch=2`
+or its real-time version `pomcp-rt`.
 
 `arena.Game` plays a battle in its own thread, and the engine asks it for your choices in the
 middle of a turn (an action, a shield when they throw, a pick after a faint), so it waits there for
@@ -9,6 +10,9 @@ your answers so far filled in. The bot's choices in the dropped copy are kept an
 (`_Memo`), so it never thinks twice about the same decision, and the replay matches exactly: the
 battle's random draws restart from the same state. The page sees the same `state()` as from the
 server, and `tick()`, called every few milliseconds, moves the battle on.
+
+In real time, `pomcp-rt` thinks in the wait before each turn (realtime.RealTime.ponder), a slice per
+tick, so the page still answers while it thinks.
 
 Everything else is the arena's: the page, its prompts, turn by turn and real time, the coach, and
 your record, which the browser keeps (the page hands its saved games to `setup`). Your own recorded
@@ -33,6 +37,8 @@ from mango_pomdp.team_prior import TeamPrior, build_team
 
 # The bot of the author's human evaluation: two trees, switches only at 2 standard errors.
 OPPONENT = "pomcp-list-both-all:z_switch=2"
+WEB_OPPONENTS = (OPPONENT, "pomcp-rt")   # and the same bot for real time
+PONDER_SLICE = 0.03   # seconds the real-time bot thinks per tick, so the page's calls wait no longer
 
 
 class NeedInput(Exception):
@@ -117,7 +123,8 @@ class WebGame(Game):
             if self.stage == "init":
                 return self._init()
             if self.stage == "countdown":
-                if now >= self.due:
+                self._ponder(self.due - now)
+                if time.monotonic() >= self.due:
                     with self.cv:
                         self.phase = "play"
                         self.seq += 1
@@ -136,6 +143,7 @@ class WebGame(Game):
                 return self._input_arrived()
             if self.stage == "step":
                 if self.mode == "realtime" and now < self.due:
+                    self._ponder(self.due - now)
                     return
                 return self._step()
         except Quit:
@@ -153,6 +161,12 @@ class WebGame(Game):
             with self.cv:
                 self.phase, self.error = "error", traceback.format_exc()
                 self.seq += 1
+
+    def _ponder(self, left: float) -> None:
+        """Real time: a slice of the wait for a bot that thinks ahead (realtime.RealTime)."""
+        ponder = getattr(self.foe, "ponder", None)
+        if ponder is not None and self.pace and not self.paused and left > 0.005:
+            ponder(View(self.committed, 1), min(left, PONDER_SLICE))
 
     def _init(self) -> None:
         gd = self.gd
@@ -338,9 +352,9 @@ class WebArena(Arena):
             self.log.write_text("".join(json.dumps(r) + "\n" for r in rows))
         out = super().setup()
         out["mine"] = out["faced"] = []   # your recorded teams stay off the web
-        out["opponents"] = [{"value": OPPONENT, "text": OPPONENTS[OPPONENT]}]
-        out["bots"] = [r for r in out["bots"] if r["opponent"] == OPPONENT]
-        out["record"] = [r for r in out["record"] if r["opponent"] == OPPONENT]
+        out["opponents"] = [{"value": k, "text": OPPONENTS[k]} for k in WEB_OPPONENTS]
+        out["bots"] = [r for r in out["bots"] if r["opponent"] in WEB_OPPONENTS]
+        out["record"] = [r for r in out["record"] if r["opponent"] in WEB_OPPONENTS]
         return out
 
     def new(self, msg: dict) -> None:
@@ -349,7 +363,8 @@ class WebArena(Arena):
         for team in (you, them):
             if team not in ("own", "random-pvpoke") and team_by_label(gd, team) not in pvpoke:
                 raise ValueError(f"{team!r} isn't one of PvPoke's top teams")
-        super().new(dict(msg, you=you, them=them, opponent=OPPONENT))
+        opponent = msg.get("opponent") if msg.get("opponent") in WEB_OPPONENTS else OPPONENT
+        super().new(dict(msg, you=you, them=them, opponent=opponent))
 
     def tick(self) -> None:
         with self.lock:

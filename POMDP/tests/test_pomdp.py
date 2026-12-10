@@ -1801,14 +1801,14 @@ class WebArenaTests(unittest.TestCase):
         from experiments.arena_web import OPPONENT, WebArena, play_scripted
         arena = WebArena(Path(tempfile.mkdtemp()) / "games.jsonl")
         setup = arena.setup([])
-        self.assertEqual([o["value"] for o in setup["opponents"]], [OPPONENT])
+        self.assertEqual([o["value"] for o in setup["opponents"]], [OPPONENT, "pomcp-rt"])
         self.assertEqual((setup["mine"], setup["faced"]), ([], []))   # none of your recorded teams
-        for mode, seed in (("turns", 1), ("realtime", 2)):
+        for mode, seed, asked in (("turns", 1, "baiter"), ("realtime", 2, "baiter"), ("realtime", 3, "pomcp-rt")):
             s = play_scripted(arena, {"you": setup["pvpoke"][3]["value"], "them": "random-pvpoke", "mode": mode,
-                                      "rollouts": 2, "opponent": "baiter"}, seed=seed, trace=True)
+                                      "rollouts": 2, "opponent": asked}, seed=seed, trace=True)
             self.assertEqual(s["phase"], "over", s.get("error"))
             game = arena.game
-            self.assertEqual(game.opponent, OPPONENT)   # whatever the page asks for
+            self.assertEqual(game.opponent, "pomcp-rt" if asked == "pomcp-rt" else OPPONENT)   # ours, whatever else is asked
             yours = [a for answers, _ in game.trace for a in answers]
             bots = [a for _, calls in game.trace for a in calls]
             self.assertTrue(any(isinstance(a, bool) for a in yours))   # a shield: the bot's move that turn was given again
@@ -1820,7 +1820,8 @@ class WebArenaTests(unittest.TestCase):
             self.assertEqual([[(m.hp, m.energy) for m in side.mons] for side in b.sides],
                              [[(m.hp, m.energy) for m in side.mons] for side in done.sides])
             self.assertEqual((mine.k, theirs.k), (len(yours), len(bots)))
-        self.assertEqual(arena.setup(arena.rows())["bots"][0]["games"], 2)
+        self.assertEqual({r["opponent"]: r["games"] for r in arena.setup(arena.rows())["bots"]},
+                         {OPPONENT: 2, "pomcp-rt": 1})
 
 
 class RecordedBattleTests(unittest.TestCase):
@@ -2207,6 +2208,106 @@ class DuelTests(unittest.TestCase):
                 as1 = payoff(play_out(duel, (1, 1), [make_player(foe, gd, prior, seed), DuelPlayer(duel, seed)], seed), duel)
                 self.assertGreaterEqual(as0, v - 1e-9, foe)
                 self.assertLessEqual(as1, v + 1e-9, foe)
+
+
+class RealTimeTests(unittest.TestCase):
+    """The real-time bot (realtime.RealTime): it thinks while the arena waits and answers from that."""
+
+    def step(self, b, bot, foe):
+        bot.before_turn(b.view(0))
+        start = len(b.log)
+        b.step([bot, foe])
+        bot.observe(b.log[start:])
+
+    def test_its_name_and_settings(self):
+        from mango_pomdp.match import valid_player
+        from mango_pomdp.realtime import RealTime
+        bot = make_player("pomcp-rt:react=50", gd, prior, 1, rollouts=4, teams=[])
+        self.assertIsInstance(bot, RealTime)
+        self.assertEqual((bot.react, bot.z_switch, bot.all_decisions), (0.05, 2.0, True))
+        self.assertTrue(valid_player("pomcp-rt"))
+        with self.assertRaises(ValueError):
+            make_player("pomcp-list-both-all:react=50", gd, prior, 1, rollouts=4, teams=[])
+
+    def test_an_action_it_thought_about_in_the_wait_is_answered_from_it(self):
+        b = Battle([[mon("medicham"), mon("registeel"), mon("swampert")],
+                    [mon("azumarill"), mon("skarmory"), mon("altaria")]], seed=0)
+        bot = make_player("pomcp-rt", gd, prior, 1, rollouts=6, teams=[])
+        bot.start(0)
+        bot.observe(b.log)
+        bot.before_turn(b.view(0))
+        self.assertFalse(bot.ponder(b.view(0), 60.0))   # six rounds, well within a minute
+        b.step([bot, Scripted()])
+        kind, ready, done, _ = bot.asked[0]
+        self.assertEqual(kind, "act")
+        self.assertEqual((ready, done), (6, 6))   # nothing more to search once asked
+
+    def test_it_thinks_ahead_through_its_own_fast_move(self):
+        # Turtonator's Incinerate takes five turns. While it runs, the bot works on its next action, on
+        # the battle as it will be if Registeel keeps fast moving, and is ready with it when asked.
+        b = Battle([[mon("turtonator"), mon("medicham"), mon("swampert")],
+                    [mon("registeel"), mon("azumarill"), mon("skarmory")]], seed=0)
+        bot = make_player("pomcp-rt:react=60000", gd, prior, 1, rollouts=4, teams=[])   # asked: no time limit
+        foe = Scripted()
+        bot.start(0)
+        bot.observe(b.log)
+        for _ in range(30):
+            if b.sides[0].busy_until > b.turn + 1 and b.view(0).foe_seen()["registeel"]["fast"]:
+                break
+            self.step(b, bot, foe)
+        else:
+            self.fail("the bot never started a fast move with turns to go")
+        belief = bot.belief
+        before = (dict(belief.counter.energy), list(belief.weights), [p.moves for p in belief.particles])
+        bot.before_turn(b.view(0))
+        self.assertFalse(bot.ponder(b.view(0), 60.0))
+        self.assertIsNotNone(bot._plan[1][0].belief)   # a foreseen action, on a copy of the belief
+        self.assertIs(bot.belief, belief)
+        self.assertEqual(before, (dict(belief.counter.energy), list(belief.weights), [p.moves for p in belief.particles]))
+        while b.sides[0].busy_until > b.turn:
+            self.step(b, bot, foe)
+        asked = len(bot.asked)
+        self.step(b, bot, foe)
+        kind, ready, _, _ = bot.asked[asked]
+        self.assertEqual(kind, "act")
+        self.assertEqual(ready, 4)
+
+    def test_without_the_wait_an_action_takes_about_react(self):
+        # 10,000 rounds would take tens of seconds; asked with nothing thought out, it stops near 50 ms.
+        b = Battle([[mon("medicham"), mon("registeel"), mon("swampert")],
+                    [mon("azumarill"), mon("skarmory"), mon("altaria")]], seed=0)
+        bot = make_player("pomcp-rt:react=50", gd, prior, 1, rollouts=10_000, teams=[])
+        bot.start(0)
+        bot.observe(b.log)
+        bot.act(b.view(0))
+        kind, ready, done, took = bot.asked[0]
+        self.assertEqual((kind, ready), ("act", 0))
+        self.assertLess(done, 10_000)
+        self.assertLess(took, 1.0)   # room for a busy computer
+
+    def test_shields_and_picks_get_all_their_rounds(self):
+        # The battle stops for a shield or a pick, so neither is cut short, whatever the time limit.
+        b = Battle([[mon("medicham"), mon("registeel")], [mon("swampert"), mon("azumarill")]], seed=0)
+        bot = make_player("pomcp-rt:ms=1", gd, prior, 1, rollouts=6, teams=[])
+        bot.start(0)
+        bot.observe(b.log)
+        bot.shield(b.view(0), b.sides[1].mon.charged[0])
+        self.assertEqual(bot.asked[0][:3], ("shield", 0, 6))
+
+    def test_paced_like_the_arena_it_foresees_most_actions(self):
+        from experiments.real_time import Clocked, play_paced
+        gamedata.use("mega_great_league")
+        try:
+            pool = mega.team_pool("pvpoke")
+            teams = [list(mega.teams[pool[0]].spec), list(mega.teams[pool[1]].spec)]
+            bot = make_player("pomcp-rt", mega, TeamPrior(mega), 1, rollouts=2, teams=[mega.teams[k] for k in pool[1:]])
+            b = play_paced(mega, teams, [Clocked(bot), Clocked(Heuristic("baiter", seed=2))], seed=3)
+        finally:
+            gamedata.use("great_league")
+        self.assertTrue(b.done)
+        acts = [x for x in bot.asked if x[0] == "act" and x[1] is not None]
+        self.assertTrue(acts)
+        self.assertGreater(sum(x[1] > 0 for x in acts), len(acts) / 2)
 
 
 if __name__ == "__main__":

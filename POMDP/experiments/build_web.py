@@ -25,9 +25,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "web" / "dist"
-# What `experiments.arena_web` imports, for `pomcp-list-both-all:z_switch=2` and the coach (planner-list).
+# What `experiments.arena_web` imports, for `pomcp-list-both-all:z_switch=2`, `pomcp-rt` and the coach (planner-list).
 MODULES = [f"mango_pomdp/{m}.py" for m in ("__init__", "battle", "belief", "gamedata", "match", "opponent_model",
-                                           "planner", "policies", "pomcp", "team_prior", "timeline")]
+                                           "planner", "policies", "pomcp", "realtime", "team_prior", "timeline")]
 MODULES += [f"experiments/{m}.py" for m in ("__init__", "arena", "arena_web", "top_teams")]
 DATA = "data/mega_great_league.json"
 # The page as served by the arena, then these changes (each must match once).

@@ -14,14 +14,19 @@ from .team_prior import TeamListPrior, TeamPrior, TeamSpec, build_team
 PLAYERS = ("random", *STYLES, "planner", "planner-flat", "planner-1style", "planner-list", "oracle",
            "planner-learned", "planner-list-learned", "planner-mixed", "planner-list-mixed",
            "pomcp", "pomcp-mixed", "pomcp-list-mixed", "planner-mirror", "planner-list-mirror", "planner-list-mirror-20",
-           "equilibrium", "equilibrium-list", "quantal", "quantal-list", "pomcp-list-both", "pomcp-list-both-all")
+           "equilibrium", "equilibrium-list", "quantal", "quantal-list", "pomcp-list-both", "pomcp-list-both-all", "pomcp-rt")
 
 # How sharp the quantal players take you to be (equilibrium.solve_logit): an option worth 0.1 more to
 # you (about 5 points of win chance) is e^(0.1 × QUANTAL_LAM) times as likely.
 QUANTAL_LAM = 10.0
 
 
-POMCP_SETTINGS = {"depth": int, "c": float, "lean": float, "fpu": float, "z_switch": float, "ms": float, "rollouts": int}
+POMCP_SETTINGS = {"depth": int, "c": float, "lean": float, "fpu": float, "z_switch": float, "ms": float, "rollouts": int,
+                  "react": float}
+
+# The bot for real time in the arena and website (realtime.RealTime): pomcp-list-both-all:z_switch=2,
+# thinking while the game waits.
+REAL_TIME = "pomcp-rt"
 
 
 def pomcp_settings(text: str) -> dict:
@@ -104,7 +109,9 @@ def make_player(name: str, gd: GameData, prior: TeamPrior, seed: int,
     A POMCP player's name can end in its settings after a colon, e.g. "pomcp-list-mixed:depth=4,lean=0.75"
     (POMCP_SETTINGS: tree depth, exploration c, prior lean on the rollout policy, fpu, z_switch, the
     bar a switch must clear, ms, the most milliseconds a decision may take, and rollouts, which overrides
-    `rollouts`, so two players in one match can think differently hard: planner.Planner).
+    `rollouts`, so two players in one match can think differently hard: planner.Planner). "pomcp-rt" is
+    the real-time bot (realtime.RealTime), which also takes react, the most milliseconds an action may
+    take once it's asked.
 
     A name ending in ".py" is the path to your own bot's file (OutsideBot)."""
     if name.endswith(".py"):
@@ -117,6 +124,10 @@ def make_player(name: str, gd: GameData, prior: TeamPrior, seed: int,
         if not name.startswith("pomcp"):
             raise ValueError(f"settings after ':' are only for POMCP players, not {full!r}")
         kw.update(pomcp_settings(settings))
+        if "react" in kw:
+            if not name.startswith(REAL_TIME):
+                raise ValueError(f"react is only for {REAL_TIME}, not {full!r}")
+            kw["react"] /= 1000
         if "ms" in kw:
             kw["time_limit"] = kw.pop("ms") / 1000
         rollouts = kw.pop("rollouts", rollouts)
@@ -185,6 +196,12 @@ def make_player(name: str, gd: GameData, prior: TeamPrior, seed: int,
         return POMCPBoth(gd, TeamListPrior(gd, teams, fallback=prior, listed_share=listed_share), rollouts=rollouts,
                          styles=("mirror",), mirror_eps=0.2, all_decisions=name.endswith("-all"), seed=seed,
                          **name_kw, **kw)
+    if name == REAL_TIME:
+        # pomcp-list-both-all:z_switch=2, thinking while the arena waits (realtime.py).
+        from .realtime import RealTime
+        kw.setdefault("z_switch", 2.0)
+        return RealTime(gd, TeamListPrior(gd, teams, fallback=prior, listed_share=listed_share), rollouts=rollouts,
+                        styles=("mirror",), mirror_eps=0.2, all_decisions=True, seed=seed, **name_kw, **kw)
     if name == "pomcp-list-mixed":
         return POMCP(gd, TeamListPrior(gd, teams, fallback=prior, listed_share=listed_share), rollouts=rollouts,
                      styles=STYLES + ("learned",), seed=seed, **name_kw, **kw)

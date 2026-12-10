@@ -7,7 +7,10 @@ battles hit for hit). Its players:
   learner  `Learner`: the Planner, overruled by a trained network (runs/general-decide/q.npz, margin 0.02)
            where it rates another option higher: its best bot;
   engine   `Engine`: a search player over imagined battles, with the trained network and a learned evaluation
-           (runs/eval/eval.npz): its strongest player, in the settings its README gives.
+           (runs/eval/eval.npz): its strongest player, in the settings its README gives (4 imagined battles,
+           20 turns);
+  engine-live  the Engine as their live player runs it (website,judge=turn,horizon=40: 32 imagined battles,
+           judged at the same turn 40 turns ahead), here without its real-time deadlines.
 They see what that project's `View` shows: the opponent's active Pokémon with its energy (countable) and its
 moves (standard for the species), and the Pokémon of theirs seen so far.
 
@@ -20,6 +23,10 @@ differ from ours in two ways that matter to a player:
   - no waiting: a turn's action is a fast move, a charged move or a switch. Our bot's wait becomes a fast move.
 With --their-rules our engine drops both for the whole run (Battle.FREE_SWITCH and Battle.WAITING), so the bot's
 search plans with their rules instead of ours.
+
+With --paced, a bot that thinks while the battle waits (pomcp-rt) gets the arena's real-time waits: a countdown,
+then before each turn half a second, plus the arena's pauses after a charged move and a faint. Their player
+answers when asked, untimed.
 
 Teams, one pool per run:
   ours    our PvPoke top teams without a form-changing Pokémon (their bots were trained and measured without
@@ -47,7 +54,7 @@ from mango_pomdp.gamedata import MAX_ENERGY, use
 from mango_pomdp.match import make_player
 from mango_pomdp.team_prior import TeamPrior
 
-from .arena import FORMAT, LISTED_SHARE
+from .arena import CHARGE_PAUSE, COUNTDOWN, FAINT_PAUSE, FORMAT, LISTED_SHARE, TURN_SECONDS
 from .vs_pvpoke import Game, our_form
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -169,6 +176,7 @@ class PogoGame(Game):
         self.k = 0                 # the turn being played (one per step of their engine)
         self.done_events = 0       # their events translated so far
         self.turn_start = len(self.mirror.log)
+        self.last_turn: list = []  # the events of the turn just played, for --paced
         self.checks.update({"waits": 0, "replacements_illegal": 0})
 
     def translate(self, e: dict) -> None:
@@ -217,7 +225,8 @@ class PogoGame(Game):
     def advance(self) -> None:
         """A turn went by in their engine: its events become ours, the bot observes them, then the numbers sync."""
         self.catch_up()
-        self.observe(self.mirror.log[self.turn_start:])
+        self.last_turn = self.mirror.log[self.turn_start:]
+        self.observe(self.last_turn)
         self.check_pogo()
         self.k += 1
         self.sync_pogo()
@@ -268,10 +277,11 @@ def their_player(pogo, repo: Path, name: str, seed: int):
         return pogo.agents.Planner(seed=seed)
     if name == "learner":
         return pogo.learner.Learner(q=q(), margin=0.02, seed=seed)
-    if name == "engine":
+    if name in ("engine", "engine-live"):
         gd = pogo.gamedata.GameData()
+        live = {"samples": 32, "horizon": 40, "judge": "turn"} if name == "engine-live" else {"samples": 4}
         return pogo.engine.Engine(pogo.evaluation.Evaluator.load(repo / "runs" / "eval" / "eval.npz"), gd.meta(50),
-                                  rollout="bot", samples=4, edge=0.03, q=q(), margin=0.02, seed=seed)
+                                  rollout="bot", edge=0.03, q=q(), margin=0.02, seed=seed, **live)
     raise ValueError(name)
 
 
@@ -279,7 +289,7 @@ def their_team(pg, spec):
     return [pg.build(sid, [f, *cs]) for sid, f, cs in spec]
 
 
-def play(pogo, repo, pg, gd, prior, bot_name, opponent, ours, theirs, listed, seed, rollouts) -> dict:
+def play(pogo, repo, pg, gd, prior, bot_name, opponent, ours, theirs, listed, seed, rollouts, paced=False) -> dict:
     pb = pogo.battle
     bot = make_player(bot_name, gd, prior, seed, rollouts=rollouts, teams=listed, listed_share=LISTED_SHARE)
     box: list = [None]
@@ -289,14 +299,28 @@ def play(pogo, repo, pg, gd, prior, bot_name, opponent, ours, theirs, listed, se
     battle = tracked_battle(pb)(their_team(pg, ours), their_team(pg, theirs), OurSeat(box), them, seed=seed)
     game.battle = battle
     t0 = time.monotonic()
+    ponder = getattr(bot, "ponder", None) if paced else None
+    if ponder:
+        ponder(game.mirror.view(0), COUNTDOWN)
     while battle.winner is None:
         battle.step()
         game.advance()
+        if ponder and battle.winner is None:   # the arena's wait before the next turn (no pause in their rules)
+            new = game.last_turn
+            wait = (TURN_SECONDS + CHARGE_PAUSE * any(e.kind == "charged" for e in new)
+                    + FAINT_PAUSE * any(e.kind == "faint" for e in new))
+            ponder(game.mirror.view(0), wait)
     w = battle.winner
+    extra = {}
+    if hasattr(bot, "asked"):   # pomcp-rt: its actions ready before it was asked, and with all their rounds
+        acts = [x for x in bot.asked if x[0] == "act" and x[1] is not None]
+        extra = {"rt_acts": len(acts), "rt_foreseen": sum(x[1] > 0 for x in acts),
+                 "rt_full": sum(x[2] >= rollouts for x in acts),
+                 "rt_answer_max": round(max((x[3] for x in bot.asked if x[0] == "act"), default=0.0), 4)}
     left = [battle.sides[s].left() for s in (0, 1)]
     return {"winner": "tie" if w == pb.DRAW else ("bot" if w == 0 else "them"), "turns": game.k,
             "clock": battle.turn, "left": left, "secs": round(time.monotonic() - t0, 1),
-            "decisions": game.decisions, **game.checks, "off_examples": game.off_examples}
+            "decisions": game.decisions, **game.checks, "off_examples": game.off_examples, **extra}
 
 
 def team_pool(pool: str, gd, pg, repo: Path) -> list:
@@ -315,7 +339,7 @@ def team_pool(pool: str, gd, pg, repo: Path) -> list:
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("repo", type=Path, help="a clone of Solaceonx/pokemon_go (pogo/, data/, runs/)")
-    ap.add_argument("--opponent", choices=("planner", "learner", "engine"), default="learner")
+    ap.add_argument("--opponent", choices=("planner", "learner", "engine", "engine-live"), default="learner")
     ap.add_argument("--pool", choices=("ours", "theirs"), default="ours")
     ap.add_argument("--pairs", type=int, default=10, help="team pairs; each plays twice, teams swapped")
     ap.add_argument("--bot", default="pomcp-list-both-all:z_switch=2")
@@ -325,6 +349,8 @@ def main(argv=None):
                     help="skip the pairs before this one (drawn all the same), to split one seed's pairs over processes")
     ap.add_argument("--their-rules", action="store_true",
                     help="our engine (the bot's search) without the free switch after a charged move or waiting")
+    ap.add_argument("--paced", action="store_true",
+                    help="the arena's real-time waits, for a bot that thinks while the battle waits (pomcp-rt)")
     ap.add_argument("--out", type=Path, default=None)
     args = ap.parse_args(argv)
     if args.their_rules:
@@ -355,10 +381,11 @@ def main(argv=None):
             for k_ours, k_theirs in ((a, b), (b, a)):
                 ours, theirs = specs[k_ours], specs[k_theirs]
                 known = [t for t in listed if t.spec != ours]
-                r = play(pogo, repo, pg, gd, prior, args.bot, args.opponent, ours, theirs, known, seed, args.rollouts)
+                r = play(pogo, repo, pg, gd, prior, args.bot, args.opponent, ours, theirs, known, seed, args.rollouts,
+                         paced=args.paced)
                 r.update({"pair": pair, "pool": args.pool, "opponent": args.opponent, "ours": [s for s, _, _ in ours],
                           "theirs": [s for s, _, _ in theirs], "bot": args.bot, "rollouts": args.rollouts, "seed": seed,
-                          "rules": rules})
+                          "rules": rules, "paced": args.paced})
                 out.write(json.dumps(r) + "\n")
                 out.flush()
                 score[r["winner"]] += 1

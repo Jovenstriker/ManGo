@@ -226,14 +226,16 @@ class RealTime(POMCPBoth):
     # The search, kept per decision ----------------------------------------------------------
 
     def _screen(self, view: View) -> tuple:
-        """Everything on screen and counted that a search starts from, turn first."""
+        """Everything on screen and counted that a search starts from, turn first. A fast move that has
+        already landed counts the same however its timers were left (they change nothing from here)."""
         me, c, bel = view.me, self.belief.counter, self.belief
+        busy, due = max(me.busy_until, view.turn), (me.fast_due if me.fast_due >= view.turn else -1)
         seen = tuple(sorted((s, d["fast"].id if d["fast"] else None, tuple(sorted(d["charged"])),
                              view.foe_hp_of(s), view.foe_form_of(s)) for s, d in view.foe_seen().items()))
         return (view.turn, view.clock, view.pause, view.last_charged, view.queued_after,
                 tuple((m.species.id, m.hp, m.energy, m.form, m.atk_stage, m.def_stage, m.thrown, m.taken)
                       for m in me.mons),
-                me.active, me.shields, me.switch_timer, me.busy_until, me.fast_due, me.entered,
+                me.active, me.shields, me.switch_timer, busy, due, me.entered,
                 me.last_shielded, me.shielded_last,
                 view.foe_species.id, view.foe_hp, view.foe_stages, view.foe_shields, view.foe_remaining,
                 view.foe_entered, view.foe_timer, seen,

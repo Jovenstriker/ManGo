@@ -84,7 +84,7 @@ def _seen(view: View) -> tuple:
     """What's on screen that matters for the next decision, coarsened."""
     me, mon = view.me, view.mon
     return (mon.species.id, view.foe_species.id, me.shields, view.foe_shields,
-            _quarter(mon.hp, mon.max_hp), _quarter(view.foe_hp, view._b.sides[1 - view.side].mon.max_hp),
+            _quarter(mon.hp, mon.max_hp), _quarter(view.foe_hp, view.foe_species.hp),
             me.remaining(), view.foe_remaining)
 
 
@@ -293,6 +293,8 @@ class POMCP(Planner):
             p = self.belief.sample(self.rng)
             seed = self.rng.randrange(1 << 30)
             start = self.belief.determinize(view, p, incoming=self._incoming(view, p, incoming))
+            if self.hp_bar or self.spread:
+                self._blur(start)
             for j, c in enumerate(cands):
                 b = start.clone(seed)
                 ctrls, tree = self._tree_controllers(c if first else None, roots[j], seed, p.style, b)

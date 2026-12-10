@@ -50,6 +50,7 @@ with perfect information, which bounds what better inference could buy.
 """
 from __future__ import annotations
 
+import dataclasses
 import random
 import time
 
@@ -441,7 +442,8 @@ class Planner:
                  z: float = 1.0, margin_weight: float = 0.2, switch_at: str = "any",
                  rollout_catch: bool = True, timing: bool = True, z_extra: float = 3.0, farm: bool = True,
                  endgame: bool = False, farm_rollouts: bool = True, hold: bool = True, mirror_eps: float = 0.0,
-                 z_switch: float | None = None, time_limit: float | None = None):
+                 z_switch: float | None = None, time_limit: float | None = None, hp_bar: int | None = None,
+                 spread: float = 0.0):
         """`styles` are the opponents the belief weighs; "mirror" is one who plays like this
         planner's own default policy. With `endgame`, a 1v1 (one Pokémon left each) is played by
         the exact solver instead (_Endgame). With `farm_rollouts`, both sides in its rollouts farm
@@ -453,7 +455,13 @@ class Planner:
         a catch) must beat the default by, even at a key moment or in the pause (`z` by default);
         a noisy dozen rollouts otherwise switches into a bad matchup now and then. `time_limit`: the most
         seconds a decision may take, for real time. Its search stops early rather than run past it
-        (_rounds), so decisions then depend on the computer's speed, not just the seed."""
+        (_rounds), so decisions then depend on the computer's speed, not just the seed.
+
+        `hp_bar` and `spread` are for a screen that shows their HP only as a bar, in `hp_bar` steps,
+        and doesn't show their stats (screen.HPBar), so their HP is known only to within a step and their
+        damage only roughly. Each round then draws the HP of each of their Pokémon from the step its bar
+        shows, and their attack and defense from within ±`spread` of what the data says (_blur). A hold
+        for extra farm must be sure for the top of the step and the strongest draw."""
         self.mirror_eps = mirror_eps
         self.farm_rollouts, self.hold = farm_rollouts, hold
         if switch_at not in SWITCH_AT:
@@ -479,6 +487,8 @@ class Planner:
         self._throw: Move | None = None   # the move drawn for the rollout being played
         self.time_limit = time_limit
         self._deadline: float | None = None   # when the decision being made must be done (time_limit)
+        self.hp_bar, self.spread = hp_bar, spread
+        self._spreads: dict = {}
 
     def _ours(self, seed):
         """Our default policy (also our rollout policy): the rollout style, throwing on good timing."""
@@ -542,10 +552,35 @@ class Planner:
             if key in seen:
                 continue
             seen.add(key)
-            out.append(self.belief.determinize(view, p))
+            b = self.belief.determinize(view, p)
+            if self.hp_bar or self.spread:
+                self._blur(b, worst=True)
+            out.append(b)
             if len(out) == k:
                 break
         return out
+
+    def _blur(self, b: Battle, worst: bool = False) -> None:
+        """What a bar leaves open about their side, drawn for one round (hp_bar, spread): the HP of each
+        of their Pokémon with a part-full bar, from within the step it shows, and their attack and
+        defense, from five levels across ±spread. `worst`: the top of the step and the strongest
+        draw, for a decision that must hold whatever they turn out to be."""
+        foe = b.sides[1 - self.side]
+        for m in foe.mons:
+            full = m.species.hp
+            if self.hp_bar and 0 < m.hp < full:
+                half = full / (2 * self.hp_bar)
+                top = min(full, m.hp + half)
+                m.hp = int(top) if worst else max(1, round(self.rng.uniform(m.hp - half, top)))
+            if self.spread:
+                i, j = (4, 4) if worst else (self.rng.randrange(5), self.rng.randrange(5))
+                key = (m.species.id, i, j)
+                sp = self._spreads.get(key)
+                if sp is None:
+                    a, d = (1 + (i - 2) / 2 * self.spread), (1 + (j - 2) / 2 * self.spread)
+                    sp = self._spreads[key] = dataclasses.replace(m.species, atk=m.species.atk * a,
+                                                                  def_=m.species.def_ * d)
+                m.species = sp
 
     def holds(self, view: View, careful: bool = True) -> bool:
         """Hold a knockout for extra farm now (_Holder): the throw is a sure knockout and they can't

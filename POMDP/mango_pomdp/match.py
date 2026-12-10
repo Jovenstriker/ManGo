@@ -22,7 +22,7 @@ QUANTAL_LAM = 10.0
 
 
 POMCP_SETTINGS = {"depth": int, "c": float, "lean": float, "fpu": float, "z_switch": float, "ms": float, "rollouts": int,
-                  "react": float}
+                  "react": float, "bar": int, "spread": float}
 
 # The bot for real time in the arena and website (realtime.RealTime): pomcp-list-both-all:z_switch=2,
 # thinking while the game waits.
@@ -111,7 +111,9 @@ def make_player(name: str, gd: GameData, prior: TeamPrior, seed: int,
     bar a switch must clear, ms, the most milliseconds a decision may take, and rollouts, which overrides
     `rollouts`, so two players in one match can think differently hard: planner.Planner). "pomcp-rt" is
     the real-time bot (realtime.RealTime), which also takes react, the most milliseconds an action may
-    take once it's asked.
+    take once it's asked. bar and spread are for a screen that shows their HP only as a bar of that many
+    steps and doesn't show their stats (screen.HPBar): each round draws their HP from the step shown and
+    their attack and defense from within ±spread (planner.Planner._blur).
 
     A name ending in ".py" is the path to your own bot's file (OutsideBot)."""
     if name.endswith(".py"):
@@ -130,6 +132,8 @@ def make_player(name: str, gd: GameData, prior: TeamPrior, seed: int,
             kw["react"] /= 1000
         if "ms" in kw:
             kw["time_limit"] = kw.pop("ms") / 1000
+        if "bar" in kw:
+            kw["hp_bar"] = kw.pop("bar")
         rollouts = kw.pop("rollouts", rollouts)
         name_kw = {"name": full}
     else:

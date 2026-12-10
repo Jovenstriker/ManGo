@@ -2310,5 +2310,103 @@ class RealTimeTests(unittest.TestCase):
         self.assertGreater(sum(x[1] > 0 for x in acts), len(acts) / 2)
 
 
+class UnknownHPTests(unittest.TestCase):
+    """The opponent's HP as a bar and their stats unknown (screen.py, Planner._blur, experiments.unknown_hp)."""
+
+    def battle(self):
+        import dataclasses
+        b = Battle([[mon("medicham"), mon("registeel")], [mon("azumarill"), mon("skarmory")]], seed=0)
+        for m in b.sides[1].mons:   # stats of their own: bulkier than the data says
+            m.species = dataclasses.replace(m.species, def_=m.species.def_ * 1.04, hp=round(m.species.hp * 1.05))
+            m.hp = m.species.hp
+        return b
+
+    def test_the_bar(self):
+        from mango_pomdp.screen import shown_hp
+        self.assertEqual(shown_hp(0, 150, 140, 50), 0)
+        self.assertEqual(shown_hp(150, 150, 140, 50), 140)   # a full bar is full HP, in the data's units
+        self.assertEqual(shown_hp(1, 150, 140, 50), 1)       # a sliver still shows
+        for hp in range(1, 150):
+            shown = shown_hp(hp, 150, 140, 50)
+            self.assertLessEqual(abs(shown / 140 - hp / 150), 1 / 50)   # within a step of the truth
+
+    def test_a_bar_view_hides_their_exact_hp_and_stats(self):
+        from mango_pomdp.screen import BarView, shown_hp
+        b = self.battle()
+        foe = b.sides[1].mon
+        foe.hp -= 37
+        v = BarView(b, 0, gd, 50)
+        self.assertIs(v.foe_species, gd.species["azumarill"])
+        self.assertEqual(v.foe_hp, shown_hp(foe.hp, foe.max_hp, gd.species["azumarill"].hp, 50))
+        self.assertNotEqual(v.foe_hp, foe.hp)
+        self.assertEqual(b.view(0).foe_hp, foe.hp)   # a plain view still has it exactly
+        self.assertEqual(v.foe_hp_of("skarmory"), gd.species["skarmory"].hp)   # full: shown as full
+
+    def test_its_events_carry_the_bar_not_their_hp(self):
+        from mango_pomdp.screen import screen_events, shown_hp
+        b = self.battle()
+        for _ in range(8):
+            b.step([Scripted(), Scripted()])
+        hits = [e for e in b.log if e.kind == "fast" and e.side == 0]
+        self.assertTrue(hits)
+        data_hp, true_max = gd.species["azumarill"].hp, b.sides[1].mons[0].max_hp
+        for e, s in zip(hits, screen_events(hits, 0, b, gd, 50)):
+            before = shown_hp(e.info["target_hp"], true_max, data_hp, 50)
+            after = shown_hp(e.info["target_hp"] - e.info["damage"], true_max, data_hp, 50)
+            self.assertEqual((s.info["target_hp"], s.info["damage"]), (before, before - after))
+        theirs = [e for e in b.log if e.kind == "fast" and e.side == 1]
+        self.assertEqual([e.info for e in screen_events(theirs, 0, b, gd, 50)], [e.info for e in theirs])
+
+    def test_each_round_draws_their_hp_from_the_step_and_their_stats_within_the_spread(self):
+        bot = make_player("pomcp-list-both-all:z_switch=2,bar=50,spread=0.05", gd, prior, 1, rollouts=2, teams=[])
+        self.assertEqual((bot.hp_bar, bot.spread), (50, 0.05))
+        b = Battle([[mon("medicham")], [mon("azumarill")]], seed=0)
+        bot.start(0)
+        sp = gd.species["azumarill"]
+        half = sp.hp / 100
+        hps, atks = set(), set()
+        for _ in range(40):
+            c = b.clone()
+            c.sides[1].mon.hp = 80
+            bot._blur(c)
+            m = c.sides[1].mon
+            self.assertLessEqual(abs(m.hp - 80), half + 0.5)
+            self.assertLessEqual(abs(m.species.atk / sp.atk - 1), 0.05 + 1e-9)
+            self.assertLessEqual(abs(m.species.def_ / sp.def_ - 1), 0.05 + 1e-9)
+            hps.add(m.hp)
+            atks.add(m.species.atk)
+        self.assertGreater(len(hps), 1)
+        self.assertGreater(len(atks), 1)
+        c = b.clone()
+        c.sides[1].mon.hp = 80
+        bot._blur(c, worst=True)   # for a decision that must be sure: the top of the step, the strongest draw
+        self.assertEqual(c.sides[1].mon.hp, int(80 + half))
+        self.assertAlmostEqual(c.sides[1].mon.species.def_, sp.def_ * 1.05)
+
+    def test_without_the_settings_nothing_is_drawn(self):
+        bot = make_player("pomcp-list-both-all:z_switch=2", gd, prior, 1, rollouts=2, teams=[])
+        self.assertEqual((bot.hp_bar, bot.spread), (None, 0.0))
+
+    def test_a_battle_against_stats_of_their_own(self):
+        from experiments.unknown_hp import make_bot, play_unknown
+        from mango_pomdp.screen import HPBar
+        gamedata.use("mega_great_league")
+        try:
+            pool = mega.team_pool("pvpoke")
+            teams = [mega.teams[pool[0]].spec, mega.teams[pool[1]].spec]
+            mp = TeamPrior(mega)
+            results = []
+            for variant in ("exact", "bar", "blur"):
+                bot = make_bot(variant, mega, mp, 1, 2, [mega.teams[k] for k in pool[1:]], 50, 0.05)
+                self.assertEqual(isinstance(bot, HPBar), variant != "exact")
+                b = play_unknown(mega, teams, bot, Heuristic("baiter", seed=2), seed=3)
+                self.assertTrue(b.done)
+                self.assertNotEqual([m.max_hp for m in b.sides[1].mons],
+                                    [mega.species[m.species.id].hp for m in b.sides[1].mons])
+                results.append(b.reward(0))
+        finally:
+            gamedata.use("great_league")
+
+
 if __name__ == "__main__":
     unittest.main()

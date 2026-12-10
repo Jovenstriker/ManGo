@@ -67,6 +67,11 @@ a different recommended moveset. Every Pokémon the old files had is kept, with 
 that left the top 200 in each format. The arena's rules version went to 7, which starts its records over.
 `openings_25.json`, the opening book for team #25, was computed with the old numbers.
 
+On the new data the bot plays as well as before. `pomcp-list-both-all:z_switch=2` against `planner-list`,
+both at 96 rollouts, on the same 100 team pairs of all 115 teams (`head_to_head --format`), won 0.770 ±
+0.026 with the new data and 0.748 ± 0.027 with the old: +0.022 ± 0.033 pair by pair, within noise (35 pairs
+came out differently). Against Solaceonx's live Engine it is also unchanged (below).
+
 ## 3v3 battles as a POMDP
 
 | POMDP piece | Here |
@@ -1639,6 +1644,23 @@ one action in 200 battles took more than 150 ms (0.61 s).
 
 The live setting is stronger than the README's light one. On the same 200 battles the regular bot did 9.0
 ± 4.3 points worse against it (−9.0 ± 6.0 on our teams, −9.0 ± 6.3 on theirs).
+
+**On PvPoke's new moves.** Their data (PvPoke's game master of 2026-10-04, still the one in their latest
+commit of 2026-12-09) predates the 2026-12-06 rebalance, and so did ours until 2026-12-10. With our new
+data, `--our-moves` gives their engine our numbers for the 8 moves that changed, in memory, so both engines
+play the current game. Their networks stay as trained, on the old numbers, as their live player's do. About
+half of the 200 battles have one of those moves on a team (24 of 50 pairs on our teams, 26 of 50 on theirs).
+`pomcp-rt`, paced as before, played the same 200 battles:
+
+| Moves | Our teams | Their teams | Both |
+|---|---|---|---|
+| before the rebalance | 59-40-1, 59.5% ± 4.9% | 47-53-0, 47.0% ± 5.0% | 53.2% |
+| after (`--our-moves`) | 55-45-0, 55.0% ± 5.0% | 50-50-0, 50.0% ± 5.0% | 52.5% |
+
+Battle by battle that's −4.5 ± 6.5 points on our teams, +3.0 ± 5.9 on theirs and −0.8 ± 4.4 over all 200:
+no measurable change. The mirror matched their engine on every turn (no turn off before syncing, no action
+refused). `pomcp-rt` again had searched every action (11,721) before it was asked, 94.2% with all 96
+rounds, and a typical battle's slowest answer took 94 ms (101 ms at the most).
 
 #### yangxinruo/pogo_battle_sim: a hand-written 3v3 policy
 

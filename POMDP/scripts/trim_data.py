@@ -121,11 +121,11 @@ for t in teams:   # PvPoke's teams first, so their movesets are the ones kept fo
 # Pokémon ------------------------------------------------------------------------------------
 
 def common(entries):
-    entries = [{**e, "uses": e.get("uses") or 0} for e in entries]
+    # Only moves the game master has (its rankings can name one it has dropped), shares among those.
+    entries = [{**e, "uses": e.get("uses") or 0} for e in entries if e["moveId"] in moves_by_id]
     total = sum(e["uses"] for e in entries) or 1
-    kept = {e["moveId"]: e["uses"] for e in entries
-            if e["uses"] / total >= MIN_SHARE and e["moveId"] in moves_by_id}
-    return kept or {entries[0]["moveId"]: entries[0]["uses"]}
+    kept = {e["moveId"]: e["uses"] for e in entries if e["uses"] / total >= MIN_SHARE}
+    return kept or {e["moveId"]: e["uses"] for e in entries[:1]}
 
 
 def ability(p):

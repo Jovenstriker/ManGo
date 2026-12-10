@@ -1,5 +1,6 @@
 """cd POMDP && python3 -m unittest discover tests"""
 import csv
+import dataclasses
 import math
 import random
 import unittest
@@ -39,6 +40,19 @@ class Scripted:
 
 
 class GameDataTests(unittest.TestCase):
+    def test_using_data(self):
+        # load() gives a caller's own GameData inside the block, the format's own outside, and a named
+        # format either way.
+        mine = gamedata.GameData(gamedata.DATA_DIR / "great_league.json")
+        mine.moves["COUNTER"] = dataclasses.replace(mine.moves["COUNTER"], power=99)
+        with gamedata.using_data(mine) as d:
+            self.assertIs(d, mine)
+            self.assertIs(load(), mine)
+            self.assertEqual(load().moves["COUNTER"].power, 99)
+            self.assertIsNot(load("great_league"), mine)
+        self.assertIsNot(load(), mine)
+        self.assertNotEqual(load().moves["COUNTER"].power, 99)
+
     def test_type_chart(self):
         self.assertEqual(effectiveness("ground", ("flying",)), IMMUNE)
         self.assertAlmostEqual(effectiveness("ice", ("dragon", "flying")), SE * SE)

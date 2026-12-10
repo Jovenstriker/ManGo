@@ -9,12 +9,16 @@ goes by the Attack stat before both (`Species.cmp_atk`).
 One file per format, built by scripts/update_data.sh:
   great_league        PvPoke's Great League rankings (the default)
   mega_great_league   PvPoke's Mega Great League rankings, plus its top teams
-`use(name)` switches the format `load()` returns, for code that doesn't pass a GameData around.
+`use(name)` switches the format `load()` returns, for code that doesn't pass a GameData around, and
+`with using_data(gd):` makes `load()` return a GameData of your own for a while (say, one a phone's own move
+numbers were laid over), in this thread or task only.
 """
 from __future__ import annotations
 
 import json
 import math
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
@@ -167,14 +171,29 @@ def damage(move: Move, attacker: Species, defender: Species, atk_stage: int = 0,
 
 _loaded: dict[str, GameData] = {}
 _current = "great_league"
+_using: ContextVar[GameData | None] = ContextVar("mango_using_data", default=None)
 
 
 def load(name: str | None = None) -> GameData:
-    """A format's data (the current one by default), loaded once per process."""
+    """A format's data (the current one by default), loaded once per process. Inside `using_data(gd)`,
+    the current one is gd."""
+    if name is None and (data := _using.get()) is not None:
+        return data
     name = name or _current
     if name not in _loaded:
         _loaded[name] = GameData(DATA_DIR / f"{name}.json")
     return _loaded[name]
+
+
+@contextmanager
+def using_data(data: GameData):
+    """`load()` returns `data` until the block ends (in this thread or task only; `load(name)` with a name
+    still loads that format). For a caller with its own GameData, so the code that calls load() plays by it."""
+    token = _using.set(data)
+    try:
+        yield data
+    finally:
+        _using.reset(token)
 
 
 def use(name: str) -> GameData:

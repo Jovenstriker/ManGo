@@ -1808,6 +1808,54 @@ the default stats and the bot reads the exact HP. A bot that sees only a bar sho
 50-step bar stands in for what a person reads off the screen, and a real opponent's IVs can put their
 attack further from the default than 5%.
 
+## Thinking ahead on the phone trial
+
+On 2026-12-09, `pomcp-rt` played 23 ranked Mega Great League battles on a phone, through Solaceonx/pokemon_go's
+live player and its bridge to our bot (`scripts/live/mango_engine.py`, branch mango-phone-integration),
+and won 13. The bridge's settings differ from ours: 48 particles (ours 200), tree depth 4 (ours 8),
+switches weighed only at a new matchup or in a pause (`switch_at="zero-turn"`), an unstructured team
+prior, and 125 ms for an action once asked. Its log shows the bot almost never thought ahead (`ponder`,
+searching during the waits). The bridge pondered only near a charged move, and the screen it keyed the
+saved search by changed with every frame, so 697 of 707 actions were searched from nothing, a median 54
+of 96 rounds.
+
+`experiments.ponder_ablation` asks whether that cost it battles. It plays the trial's team
+(Clodsire, Rillaboom, Clefable) with the bridge's settings, in our own code, in three versions on the same
+battles (team and seed):
+
+- **live**: 125 ms once asked, no thinking ahead, as it ran on the phone.
+- **ponder**: the same, thinking through every wait of the arena's real time
+  (`experiments.real_time.play_paced`).
+- **full**: no clock, every decision gets all 96 rounds.
+
+The bridge's own changes to the bot's choices (its switch bar, its model of the opponent's throws, its
+energy draws) are not in it. The opponent is the regular bot (`pomcp-list-both-all:z_switch=2`) at 96
+rollouts, untimed, with each of PvPoke's 48 top Mega Great League teams, 6 seeds each, on PvPoke's data
+of 2026-12-09.
+
+| Version | Won-lost-tied | Win rate | Actions with all 96 rounds | Median rounds per action |
+|---|---|---|---|---|
+| live | 129-159-0 | 44.8% ± 5.7% | 11% | 36 |
+| ponder | 136-150-2 | 47.2% ± 5.8% | 98% | 96 |
+| full | 129-158-1 | 44.8% ± 5.7% | 100% | 96 |
+
+Battle by battle, in win-rate points (288 battles):
+
+| | Difference | Battles that came out differently |
+|---|---|---|
+| ponder less live | +2.4 ± 7.4 | 117: 62 better, 55 worse |
+| full less live | +0.0 ± 7.5 | 122: 61 better, 61 worse |
+| full less ponder | −2.4 ± 5.7 | 71: 32 better, 39 worse |
+
+- **Thinking ahead isn't what the bot lacked.** With every wait used, 100% of its actions had their
+  search ready when asked, and the win rate moved by +2.4 points, within the noise. With no clock at all
+  it moved by 0. 288 battles rule out a gain of more than about 10 points from either.
+- **The search is noisy, not short.** Two versions on the same seed came out differently in 71 to 122 of
+  288 battles, whichever had more rounds. At these settings 36 rounds play about as well as 96.
+- **What this leaves.** The trial's other problems (taps the live player held or refused, losing track of
+  the active Pokémon after a faint, switches on turn 1) and the bridge's own changes to the bot are not
+  tested here, and the trial's opponents were people, not the regular bot.
+
 ## Layout
 
     data/great_league.json     PvPoke's top 200 Great League Pokémon (stats, types, move usage, counters) and their moves,
@@ -1858,7 +1906,8 @@ attack further from the default than 5%.
                                in PvPoke's engine), vs_pogo.py (Solaceonx/pokemon_go's three 3v3 bots, in its engine),
                                vs_pogo_sim.py (yangxinruo/pogo_battle_sim's TeamPolicy, in its engine),
                                real_time.py (bot against bot with the arena's real-time pacing),
-                               unknown_hp.py (the bot with the opponent's HP as a bar and their stats unknown)
+                               unknown_hp.py (the bot with the opponent's HP as a bar and their stats unknown),
+                               ponder_ablation.py (thinking ahead on the phone trial's settings)
     tests/                     simulator, solver, prior, belief and planner checks
 
 ## Simplifications and next steps

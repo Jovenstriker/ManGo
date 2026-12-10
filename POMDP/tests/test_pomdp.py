@@ -647,7 +647,8 @@ class PlannerTests(unittest.TestCase):
         b.sides[0].mon.hp = 30   # Ice Beam knocks Medicham out
         hold(4)
         self.assertTrue(any(e.kind == "fast" and e.side == 1 for e in b.log))
-        self.assertAlmostEqual(ice_beam(), before)
+        # (Their fast move, now seen, re-draws the moves of the particles that had the other one.)
+        self.assertAlmostEqual(ice_beam(), before, delta=0.02)
         b.sides[0].mon.hp = b.sides[0].mon.max_hp   # no knockout: holding with Ice Beam in hand is telling
         hold(4)
         self.assertLess(ice_beam(), before - 0.1)
@@ -1036,8 +1037,8 @@ class FormTests(unittest.TestCase):
             i = preferred_throw("baiter", ctx)
             return None if i is None else marowak.charged[i].name
 
-        self.assertIsNone(throw(40, jumpluff))   # Bone Club does 8: no bait while Rock Slide is out of reach
-        # Rock Slide is in reach, but at 55 of a full Jumpluff's 153 HP it isn't worth a shield: there's
+        self.assertIsNone(throw(35, jumpluff))   # Bone Club does 8: no bait while Rock Slide (40) is out of reach
+        # Rock Slide is in reach, but at 51 of a full Jumpluff's 153 HP it isn't worth a shield: there's
         # nothing to bait toward, so throw it. Once it would knock Jumpluff out, the bait is on.
         self.assertEqual(throw(50, jumpluff), "Rock Slide")
         self.assertEqual(throw(50, jumpluff, hp=50), "Bone Club")

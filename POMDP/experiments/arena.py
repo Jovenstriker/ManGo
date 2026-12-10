@@ -63,6 +63,7 @@ BATTLES = LOG.parent / "battles"   # one JSON file per finished battle, replayab
 # The battle rules a saved battle was played under; replays and training need the same rules.
 # Bump it whenever the rules change: the arena then deletes the saved battles and record lines
 # from earlier rules when it starts (purge_old_rules), so everything starts over.
+#   7 (2026-12-10): PvPoke's game data of 2026-12-09, with its 2026-12-06 rebalance of 8 moves
 #   6 (2026-12-02): CMP goes by the Attack stat without a shadow's bonus or buffs (it counted both)
 #   5 (2026-12-01): no free switch after a turn where a Pokémon fainted
 #   4 (2026-12-01): a free switch in the pause after every charged move, both sides choosing at
@@ -70,7 +71,7 @@ BATTLES = LOG.parent / "battles"   # one JSON file per finished battle, replayab
 #   3 (2026-11-30): every charged move also takes 10 s off both switch timers
 #   2 (2026-11-30): a charged move goes before fast moves in progress, which land right after it
 #   1: fast moves in progress landed first
-RULES = 6
+RULES = 7
 # The bots' version. Bump it when the bots change enough that your record against them should start
 # over: the arena then clears the record lines from earlier versions when it starts. The saved
 # battles stay, since they hold both sides' decisions and still replay the same.

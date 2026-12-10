@@ -88,6 +88,11 @@ def species_ids():
     return names
 
 
+def moveset_of(r):
+    """PvPoke's recommended moveset, without the "none" it lists for a Pokémon with one charged move."""
+    return [m for m in r["moveset"] if m != "none"]
+
+
 def species_teams(path):
     """Teams known only by species (a player's own battles): PvPoke's recommended moveset each."""
     names = species_ids()
@@ -96,7 +101,7 @@ def species_teams(path):
         members = []
         for name in row["team"].split(";"):
             sid = names[name.strip()]
-            moveset = ranked[sid][1]["moveset"]
+            moveset = moveset_of(ranked[sid][1])
             members.append({"id": sid, "fast": moveset[0], "charged": moveset[1:3]})
         out.append({"members": members, "rating": 0.0, "usage": 0.0, "source": row["side"],
                     "battles": int(row["battles"])})
@@ -153,7 +158,7 @@ for sid in keep:
     fast = common(r["moves"]["fastMoves"])
     charged = common(r["moves"]["chargedMoves"])
     # PvPoke's recommended moveset and any top-team moveset always make the cut.
-    picks = [r["moveset"]] + ([[required[sid]["fast"], *required[sid]["charged"]]] if sid in required else [])
+    picks = [moveset_of(r)] + ([[required[sid]["fast"], *required[sid]["charged"]]] if sid in required else [])
     for moveset in picks:
         fast.setdefault(moveset[0], 1)
         for m in moveset[1:]:
@@ -173,7 +178,7 @@ for sid in keep:
         "hp": r["stats"]["hp"],
         "fast": fast,
         "charged": charged,
-        "moveset": r["moveset"][:3],
+        "moveset": moveset_of(r)[:3],
         "counters": [c["opponent"] for c in r.get("counters", [])],
     }
     if kind:
@@ -194,8 +199,10 @@ def trim_move(m):
 
 
 moves = [trim_move(moves_by_id[m]) for m in sorted(used_moves)]
+extra = [sid for sid in filter(None, args.extra_species.split(","))]
 source = (f"PvPoke gamemaster {gm.get('timestamp', '')}, {args.rankings.name} (top {TOP_N}"
-          + (f", plus every Pokémon on {len(teams)} teams" if teams else "") + ")")
+          + (f", plus every Pokémon on {len(teams)} teams" if teams else "")
+          + (f", plus {len(extra)} more asked for" if extra else "") + ")")
 if args.keep:
     kept = json.loads(args.keep.read_text())
     old_p = {p["id"] for p in kept["pokemon"]}

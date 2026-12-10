@@ -54,6 +54,19 @@ knock out its user, or a throw knocks out a Pokémon whose fast move was still g
 for the change to the switch timer (every charged move takes 10 s off both) and to the baiter
 (credible baits only). Arena battles saved under earlier rules are left out of `opponent_model --arena`.
 
+**The game data.** Everything before 2026-12-10 uses PvPoke's game data of early November (2026-11-01 for
+Great League, 2026-11-03 for Mega Great League, plus a few Pokémon and moves from 2026-11-12). Those files
+are kept as `data/great_league_2026_11.json` and `data/mega_great_league_2026_11.json`, and
+`gamedata.use("mega_great_league_2026_11")` loads one, so earlier results can be rerun as they were. From
+2026-12-10 the data is PvPoke's of 2026-12-09, with its 2026-12-06 rebalance of 8 moves: Brutal Swing
+(power 55 → 60), Cross Chop (55 → 60), Dig (energy 50 → 45), Heat Wave (power 75 → 85), Mud Bomb
+(power 65 → 75, energy 45 → 50), Rock Slide (power 75 → 70, energy 45 → 40), Rock Throw (energy gain 5 → 4)
+and Triple Axel (energy 45 → 40). No Pokémon's stats changed. Three of the moves are on PvPoke's 48 top
+teams (Brutal Swing, Mud Bomb, Rock Slide), and 15 of the other 67 teams, known only by species, now get
+a different recommended moveset. Every Pokémon the old files had is kept, with the new numbers, even the 22
+that left the top 200 in each format. The arena's rules version went to 7, which starts its records over.
+`openings_25.json`, the opening book for team #25, was computed with the old numbers.
+
 ## 3v3 battles as a POMDP
 
 | POMDP piece | Here |
@@ -1726,6 +1739,7 @@ It is online at https://jovenstriker.github.io/ManGo/ (GitHub Pages, from the `g
     data/great_league.json     PvPoke's top 200 Great League Pokémon (stats, types, move usage, counters) and their moves,
                                plus three seen on the Gdańsk stream (Poliwrath, Ursaluna, Lokix)
     data/mega_great_league.json          the same for Mega Great League, plus its top teams, decoded
+    data/*_2026_11.json        both, as they were before PvPoke's data of 2026-12-09 (for earlier results)
     data/mega_great_league_top_teams.csv PvPoke's top Mega Great League teams export
     data/mega_great_league_faced_teams.csv  your teams and the full teams you faced (species, lead first)
     data/mega_great_league_my_battles.csv   each of your battles: your team and theirs (species, lead first)

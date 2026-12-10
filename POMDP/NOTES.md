@@ -1756,6 +1756,58 @@ It is online at https://jovenstriker.github.io/ManGo/ (GitHub Pages, from the `g
 `python3 -m experiments.build_web --publish` builds it and pushes the build to that branch, made from
 `web/dist` alone so the branch checked out here is untouched; the page updates a minute or so later.
 
+## The opponent's HP as a bar, their stats unknown
+
+Every other result here gives the bot the opponent's exact HP, and gives every Pokémon PvPoke's default
+stats, the ones the bot's simulator uses. In the game you see the opponent's HP only as a bar, and their
+Pokémon have IVs of their own. `experiments.unknown_hp` takes both away from the bot:
+
+- **The opponent's stats.** Their Pokémon get stats of their own, as IVs under the CP cap would give:
+  attack within ±5% of the data's, and defense and HP split at random within ±3%, keeping attack ×
+  √(defense × HP), which the CP cap holds fixed. Nobody tells the bot.
+- **The bar.** `screen.HPBar` shows the bot the opponent's HP as a bar of 50 steps (2% of their max HP
+  each), turned into HP on the default stats (the middle of the step shown; a full bar is full HP). The
+  hits the bot sees on the opponent show the bar too.
+
+The bot plays side 0 in three versions, each on the same battles (teams, dice and the opponent's stats):
+
+- **exact**: the bot as before, with their exact HP, planning on the default stats.
+- **bar**: their HP only as the bar. Nothing else changes.
+- **blur**: the bar, and each round of the search draws their HP from within the step shown, and their
+  attack and defense from within ±5% of the default (settings `bar=50,spread=0.05`). Holding a
+  knockout for extra farm assumes the worst draw: the top of the step, attack and defense both +5%.
+
+The opponent is the regular bot. It sees what a View shows, which includes the bot's exact HP and its own
+stats. All three versions played the same 100 pairs of PvPoke's top Mega Great League teams (seed 1), from
+both sides, at 96 rollouts, on PvPoke's data of 2026-12-09.
+
+| Version | Won-lost-tied | Win rate |
+|---|---|---|
+| exact | 94-106-0 | 47.0% ± 3.5% |
+| bar | 85-112-3 | 43.3% ± 3.5% |
+| blur | 95-101-4 | 48.5% ± 3.5% |
+
+Battle by battle, averaged per team pair, in win-rate points:
+
+| | Difference | Battles that came out differently |
+|---|---|---|
+| bar less exact (what the bar costs) | −3.8 ± 4.2 | 76 of 200: 34 better, 42 worse |
+| blur less bar (what the draws win back) | +5.3 ± 4.1 | 87: 49 better, 38 worse |
+| blur less exact | +1.5 ± 4.0 | 77: 40 better, 37 worse |
+
+- **The bar costs little, and the draws win it back.** Neither difference is beyond the noise. The bar
+  alone costs about 4 points, and 200 battles rule out a cost of more than about 12. With the draws, the
+  bot does as well as with the exact HP; a loss of more than about 6.5 points is ruled out.
+- **All three are below 50%** because the opponent knows more: our exact HP and its own stats. The
+  exact version is 3 ± 3.5 points below even.
+- **Time.** A battle took a median 76 seconds with exact and with bar, and 81 with blur (both bots'
+  thinking, nine battles at once on the M4).
+
+The bar and spread settings are off unless named, since in our arena and on the website both sides use
+the default stats and the bot reads the exact HP. A bot that sees only a bar should run with both. The
+50-step bar stands in for what a person reads off the screen, and a real opponent's IVs can put their
+attack further from the default than 5%.
+
 ## Layout
 
     data/great_league.json     PvPoke's top 200 Great League Pokémon (stats, types, move usage, counters) and their moves,
@@ -1782,6 +1834,7 @@ It is online at https://jovenstriker.github.io/ManGo/ (GitHub Pages, from the `g
     mango_pomdp/planner.py     the rollout planner
     mango_pomdp/pomcp.py       the rollout planner with a search tree over your later decisions (POMCP)
     mango_pomdp/realtime.py    pomcp-rt: the POMCP bot thinking while a real-time battle waits
+    mango_pomdp/screen.py      the opponent's HP as a bar (HPBar, BarView), for a bot that doesn't read exact HP
     mango_pomdp/match.py       building players by name, playing one battle
     mango_pomdp/battle_turns.py  your recorded battles (local Battle Turns): rebuilt HP, opponent decisions in context
     mango_pomdp/opponent_model.py  how your opponents shield, throw, switch and pick, learned from Battle Turns
@@ -1804,7 +1857,8 @@ It is online at https://jovenstriker.github.io/ManGo/ (GitHub Pages, from the `g
                                vs_pvpoke.py with pvpoke_bridge.js (the bot against PvPoke's Trainer Battle AI,
                                in PvPoke's engine), vs_pogo.py (Solaceonx/pokemon_go's three 3v3 bots, in its engine),
                                vs_pogo_sim.py (yangxinruo/pogo_battle_sim's TeamPolicy, in its engine),
-                               real_time.py (bot against bot with the arena's real-time pacing)
+                               real_time.py (bot against bot with the arena's real-time pacing),
+                               unknown_hp.py (the bot with the opponent's HP as a bar and their stats unknown)
     tests/                     simulator, solver, prior, belief and planner checks
 
 ## Simplifications and next steps
@@ -1814,7 +1868,8 @@ It is online at https://jovenstriker.github.io/ManGo/ (GitHub Pages, from the `g
   styles always act when free.
   The 3v3 simulator has PvPoke's form changes for Mimikyu, Cramorant and Morpeko, but not
   Aegislash or Minior, and the endgame solver has none (the planner plays those endgames).
-  Everyone uses PvPoke's default CP 1500 IVs. The endgame solver ignores the 4-minute clock.
+  Everyone uses PvPoke's default CP 1500 IVs, except in `experiments.unknown_hp` (The opponent's HP as
+  a bar, their stats unknown). The endgame solver ignores the 4-minute clock.
 - **Opponents.** In the Great League tournament, opponents are the four heuristic styles, so
   "hard to exploit" is only tested against them: the lowest per-style win rate is a crude
   exploitability number. The Mega Great League experiment also plays the planner against

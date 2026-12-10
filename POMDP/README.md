@@ -404,6 +404,8 @@ the opponent could afford, never which move it is.
 | `z_switch` | how many standard errors a switch must win by |
 | `ms` | the most milliseconds a decision may take (`pomcp-rt` uses `react` for actions instead) |
 | `react` | `pomcp-rt` only: the most milliseconds an action may take once it's asked (default 100) |
+| `bar` | the opponent's HP is shown as a bar of this many steps (wrap the bot in `screen.HPBar`): each round draws their HP from within the step shown |
+| `spread` | each round draws the opponent's attack and defense from within ± this share of the data's (0.05: 5%), for opponents whose IVs it doesn't know |
 | `depth` | how many decisions deep the search tree grows |
 | `c` | how much the tree explores |
 | `lean` | how strongly the tree starts out favoring the rollout policy's choice |

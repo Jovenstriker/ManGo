@@ -28,6 +28,12 @@ With --paced, a bot that thinks while the battle waits (pomcp-rt) gets the arena
 then before each turn half a second, plus the arena's pauses after a charged move and a faint. Their player
 answers when asked, untimed.
 
+Their data is PvPoke's game master of 2026-10-04, from before PvPoke's 2026-12-06 rebalance of 8 moves; ours
+is newer. With --our-moves their game data takes our numbers (power, energy, energy gain, length) for every
+move where the two differ, in memory only, so both engines play the current moves. Their networks stay as
+trained, on the old numbers. Without it, a battle with one of those moves plays out by their numbers while
+our bot plans with ours.
+
 Teams, one pool per run:
   ours    our PvPoke top teams without a form-changing Pokémon (their bots were trained and measured without
           Mimikyu, Cramorant, Morpeko and Aegislash; 23 of our 48);
@@ -42,6 +48,7 @@ and pass its folder.
 from __future__ import annotations
 
 import argparse
+import dataclasses
 import json
 import math
 import random
@@ -70,6 +77,27 @@ def load_pogo(repo: Path):
     import pogo.gamedata
     import pogo.learner
     return pogo
+
+
+def use_our_moves(pogo, gd) -> list[str]:
+    """Makes every GameData of theirs take our numbers for the moves where the two differ (see the
+    module). Returns those moves' ids, filled in as their data loads."""
+    cls = pogo.gamedata.GameData
+    load, changed = cls.__init__, []
+
+    def init(self, *args, **kwargs):
+        load(self, *args, **kwargs)
+        for mid, m in list(self.moves.items()):
+            ours = gd.moves.get(mid)
+            if ours and (m.power, m.energy, m.energy_gain, m.turns) != (ours.power, ours.energy, ours.energy_gain,
+                                                                        ours.turns):
+                self.moves[mid] = dataclasses.replace(m, power=ours.power, energy=ours.energy,
+                                                      energy_gain=ours.energy_gain, turns=ours.turns)
+                if mid not in changed:
+                    changed.append(mid)
+
+    cls.__init__ = init
+    return changed
 
 
 def tracked_battle(pb):
@@ -349,6 +377,8 @@ def main(argv=None):
                     help="skip the pairs before this one (drawn all the same), to split one seed's pairs over processes")
     ap.add_argument("--their-rules", action="store_true",
                     help="our engine (the bot's search) without the free switch after a charged move or waiting")
+    ap.add_argument("--our-moves", action="store_true",
+                    help="their game data takes our move numbers where they differ (ours is after the rebalance)")
     ap.add_argument("--paced", action="store_true",
                     help="the arena's real-time waits, for a bot that thinks while the battle waits (pomcp-rt)")
     ap.add_argument("--out", type=Path, default=None)
@@ -359,7 +389,10 @@ def main(argv=None):
 
     repo = args.repo.resolve()
     pogo = load_pogo(repo)
+    changed = use_our_moves(pogo, use(FORMAT)) if args.our_moves else []
     pg = pogo.gamedata.GameData()
+    if args.our_moves:
+        print(f"their data takes our numbers for {len(changed)} moves: {', '.join(sorted(changed))}", flush=True)
     gd = use(FORMAT)
     prior = TeamPrior(gd, top_n=len(gd.ranked))
     listed = [t for t in gd.teams if t.source == "pvpoke"]   # the teams our bot expects you to pick from
@@ -385,7 +418,7 @@ def main(argv=None):
                          paced=args.paced)
                 r.update({"pair": pair, "pool": args.pool, "opponent": args.opponent, "ours": [s for s, _, _ in ours],
                           "theirs": [s for s, _, _ in theirs], "bot": args.bot, "rollouts": args.rollouts, "seed": seed,
-                          "rules": rules, "paced": args.paced})
+                          "rules": rules, "paced": args.paced, "moves": "ours" if args.our_moves else "theirs"})
                 out.write(json.dumps(r) + "\n")
                 out.flush()
                 score[r["winner"]] += 1

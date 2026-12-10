@@ -246,7 +246,9 @@ percentile and 100 ms at the most (`react`). Its shields, searched in full, took
 Against Solaceonx's Engine, run as their live player runs it, `pomcp-rt` played 200 battles with the
 arena's pacing, four at a time on the M4 (`experiments/vs_pogo.py --paced`). It had searched all 11,730
 of its actions before it was asked, 95.5% of them with all 96 rounds. A typical battle's slowest answer took
-89 ms. One action in the 200 battles took more than 150 ms (0.61 s).
+89 ms. One action in the 200 battles took more than 150 ms (0.61 s). On the same 200 battles it did as well
+as the regular bot thinking untimed (+4.5 ± 4.1 points, within noise), so real time costs it nothing
+measurable.
 
 ## Test your own bot against it
 

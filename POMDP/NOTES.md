@@ -1603,6 +1603,30 @@ Engine was called directly, without their real-time layer, which also searches d
 so their time once asked live may be lower than here. With Low Power Mode off, their searches took about
 half as long as in the run above (55 ms median against 104).
 
+**Strength against their live Engine, in real time and not.** Their engine ran the Engine at the live
+setting (`--opponent engine-live`: 32 imagined battles judged at the same turn 40 turns ahead), with no
+time limit of its own. The battles were the 200 of the Engine row above (seed 1, both pools, the same
+teams and dice). Each was played twice:
+
+- `pomcp-rt` at 96 rollouts with the arena's pacing (`--paced`), four battles at a time;
+- the regular bot at 96 rollouts, untimed.
+
+`--paced` gives `pomcp-rt` the arena's waits as thinking time: a 3-second countdown, then before each turn
+half a second, plus 1.5 s after a charged move and 1 s after a faint. Their rules have no pause.
+
+| Our bot | Our teams: won-lost-tied | Win rate | Pairs won both / lost both / split | Their teams: won-lost-tied | Win rate | Pairs won both / lost both / split |
+|---|---|---|---|---|---|---|
+| Regular, untimed | 52-48-0 | 52% ± 5% | 13 / 11 / 26 | 45-54-1 | 45.5% ± 5% | 13 / 17 / 20 |
+| `pomcp-rt`, paced | 59-40-1 | 59.5% ± 5% | 18 / 9 / 23 | 47-53-0 | 47% ± 5% | 12 / 15 / 23 |
+
+Battle by battle, `pomcp-rt` is +7.5 ± 6.3 points on our teams and +1.5 ± 5.2 on theirs, +4.5 ± 4.1 over
+all 200. That is within noise: real time cost it nothing measurable. It searched all 11,730 of its actions
+before it was asked, 95.5% with all 96 rounds. A typical battle's slowest answer once asked was 89 ms, and
+one action in 200 battles took more than 150 ms (0.61 s).
+
+The live setting is stronger than the README's light one. On the same 200 battles the regular bot did 9.0
+± 4.3 points worse against it (−9.0 ± 6.0 on our teams, −9.0 ± 6.3 on theirs).
+
 #### yangxinruo/pogo_battle_sim: a hand-written 3v3 policy
 
 [yangxinruo/pogo_battle_sim](https://github.com/yangxinruo/pogo_battle_sim) is a simulator that follows

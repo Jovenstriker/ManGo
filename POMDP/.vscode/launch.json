@@ -6,7 +6,7 @@
       "type": "debugpy",
       "request": "launch",
       "program": "${workspaceFolder}/run_bot.py",
-      "args": ["--opponent", "baiter", "--rollouts", "48"],
+      "args": ["--opponent", "baiter", "--rollouts", "96"],
       "cwd": "${workspaceFolder}",
       "console": "integratedTerminal"
     },
@@ -23,7 +23,7 @@
       "type": "debugpy",
       "request": "launch",
       "module": "experiments.head_to_head",
-      "args": ["example_bot.py", "pomcp-list-both-all:z_switch=2", "--pairs", "10", "--rollouts", "48"],
+      "args": ["example_bot.py", "pomcp-list-both-all:z_switch=2", "--pairs", "10", "--rollouts", "96"],
       "cwd": "${workspaceFolder}",
       "console": "integratedTerminal"
     },
@@ -32,7 +32,7 @@
       "type": "debugpy",
       "request": "launch",
       "program": "${workspaceFolder}/run_bot.py",
-      "args": ["--opponent", "example_bot.py", "--rollouts", "48"],
+      "args": ["--opponent", "example_bot.py", "--rollouts", "96"],
       "cwd": "${workspaceFolder}",
       "console": "integratedTerminal"
     },
@@ -41,7 +41,7 @@
       "type": "debugpy",
       "request": "launch",
       "module": "experiments.head_to_head",
-      "args": ["pomcp-list-both-all:z_switch=2", "planner-list", "--pairs", "10", "--rollouts", "48"],
+      "args": ["pomcp-list-both-all:z_switch=2", "planner-list", "--pairs", "10", "--rollouts", "96"],
       "cwd": "${workspaceFolder}",
       "console": "integratedTerminal"
     },

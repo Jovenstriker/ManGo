@@ -3,7 +3,7 @@ what it believes is on the opponent's bench.
 
     python3 run_bot.py                                    # the bot against a baiter, two random top teams
     python3 run_bot.py --opponent planner-list --seed 7   # against another planner, a battle you can replay
-    python3 run_bot.py --bot-team "#3" --their-team "#10" --rollouts 96
+    python3 run_bot.py --bot-team "#3" --their-team "#10" --rollouts 48   # half the thinking
 
 Teams are PvPoke's top Mega Great League teams, by their number in data/mega_great_league_top_teams.csv
 ("#1" is the first). Any player name from mango_pomdp/match.py works for --bot and --opponent, and so
@@ -60,7 +60,7 @@ def main(argv=None) -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--bot", type=player_name, default=BOT, help=f"the narrated player (default {BOT})")
     ap.add_argument("--opponent", type=player_name, default="baiter", help="who it plays (default baiter)")
-    ap.add_argument("--rollouts", type=int, default=48, help="how hard both planners think (default 48)")
+    ap.add_argument("--rollouts", type=int, default=96, help="how hard both planners think (default 96)")
     ap.add_argument("--bot-team", help='the bot\'s team, e.g. "#3" (default: a random top team)')
     ap.add_argument("--their-team", help='the opponent\'s team (default: another random top team)')
     ap.add_argument("--seed", type=int, default=None, help="the same seed replays the same battle")

@@ -1465,10 +1465,11 @@ three players:
 - **Planner**: hand-written rules for move choice, timing, baiting, shields, switching, farming and
   sacrifices.
 - **Learner**: the Planner, overruled by a trained network wherever the network rates another choice
-  higher. It is that project's best bot for live play.
+  higher. Their live player uses it inside the Engine and as the Engine's fallback when time runs out.
 - **Engine**: a search over imagined battles, using the network and a learned evaluation. It is that
-  project's strongest player (65% against the Learner in its notes), and too slow for live play. Here it
-  runs with the settings its README gives.
+  project's strongest player (65% against the Learner in its notes). Their live player runs it with time
+  limits, at 32 imagined battles judged 40 turns ahead (`website,judge=turn,horizon=40`). Here it runs
+  with the lighter settings its README gives (4 imagined battles, 20 turns).
 
 To check that the trained models load correctly, we played them against each other in their engine: the
 Learner beat the Planner 58% over 300 games, and the Engine beat the Learner 56.5% over 100. Their bots see our active Pokémon's energy
@@ -1546,6 +1547,62 @@ Two other explanations for the split between the pools are untested:
   people to pick from (15% of its prior), and none of their 81 teams is. On our teams it partly knows
   what's coming.
 
+**At 48 rollouts.** The same 800 battles again, with the same teams and dice, but our bot doing 48
+rollouts a decision instead of 96. That's half the thinking time: on the M4, a median of 0.10 s a decision
+instead of 0.21 s.
+
+| Pool, rules in our search | 96 rollouts | 48 rollouts | Change, battle by battle |
+|---|---|---|---|
+| PvPoke's top teams, ours | 231-165-4, 58.2% ± 2.3% | 190-208-2, 47.8% ± 2.3% | −10.5 ± 3.0 points |
+| Their list, theirs | 190-209-1, 47.6% ± 2.5% | 183-215-2, 46.0% ± 2.4% | −1.6 ± 3.1 points |
+
+At 48, the pairs won both, lost both and split were 36 / 45 / 119 on PvPoke's teams and 38 / 53 / 109
+on theirs. On PvPoke's teams, half the rollouts loses the lead over the Learner: 91 battles turned into
+losses and 47 into wins. On their teams the change is within noise.
+
+**Latency, theirs and ours.** Their live player runs the Engine at `website,judge=turn,horizon=40`: 32
+imagined battles, each judged at the same turn 40 turns ahead, with the Learner inside it and as its
+fallback when time runs out. That Engine and our bot at 96 rollouts were timed on the M4, one battle each
+in turn (four rounds), so both ran under the same conditions; the battery was at 4 to 5% and Low Power
+Mode was on for at least part of the run. Their battles were against their Planner in their engine, ours
+against our bot in ours. Only actions count here: the battle stops for a shield or a pick, so those
+needn't fit in a turn. An action that took more than 5 ms counts as searched.
+
+| Actions | Their live Engine | Our bot (96 rollouts) |
+|---|---|---|
+| Searched | 91 of 252 (36%) | 255 of 255 (100%) |
+| Per search: median, 90th, 99th percentile | 104, 297, 463 ms | 450, 1,171, 1,945 ms |
+| Longest | 463 ms | 2,718 ms |
+| Over half a second | none | 118 (46%) |
+| Mean over all actions | 48 ms | 588 ms |
+
+A search of ours takes about four times as long as theirs at the median, and ours searches every free
+turn, where theirs answers about two actions in three from the network alone. Our bot's candidates on a
+plain turn always include farming down and waiting (and switching when one is allowed), so it never has a
+single candidate. Their own notes give 390 ms median for 32 battles at 40 turns, but judged the old way
+(after 40 steps of each look); judging at the same turn stops looks sooner, which they also found cheaper.
+At 20 turns judged the old way, timed the same way earlier, their searches took 227 ms at the median.
+Their Engine searched no shields (its default heads leave shields to the Learner); ours searched all 13,
+at 318 ms median. Our median here is about twice our earlier idle measurement (207 ms), so absolute times
+are inflated; the comparison holds because the two alternated.
+
+**`pomcp-rt` against their live Engine.** The same alternation, now with `pomcp-rt` at 96 rollouts in our
+engine with the arena's pacing (against our regular bot), and Low Power Mode off. Time once asked, over
+every action:
+
+| Actions, time once asked | Their live Engine | `pomcp-rt` |
+|---|---|---|
+| Median | 0.0 ms (it searched 91 of 252 actions, 55 ms median each) | 0.1 ms |
+| 90th, 99th percentile | 104, 203 ms | 46, 98 ms |
+| Longest | 271 ms | 100 ms (`react`) |
+| Mean | 26 ms | 9 ms |
+
+`pomcp-rt` had searched all 263 of its searched actions before it was asked, 94% of them with all 96 rounds
+(94.4 on average). Its shields, searched in full, took 174 ms at the median and 349 ms at the most. Their
+Engine was called directly, without their real-time layer, which also searches during its own fast move,
+so their time once asked live may be lower than here. With Low Power Mode off, their searches took about
+half as long as in the run above (55 ms median against 104).
+
 #### yangxinruo/pogo_battle_sim: a hand-written 3v3 policy
 
 [yangxinruo/pogo_battle_sim](https://github.com/yangxinruo/pogo_battle_sim) is a simulator that follows
@@ -1578,6 +1635,44 @@ none), 23 of our 48.
 Our bot was offered the free switch 910 times (0–10 a game) and took it 137 times. It lost both games of a
 pair once in 100 pairs. This is a different engine and fewer teams than the PvPoke games, so the 86.5% here
 and the 76% there can't be compared directly.
+
+### Real time without cutting rollouts
+
+In the arena's real time, the bot with a time limit (`ms=500`) starts thinking only once its turn comes.
+The arena waits out the turn first and then asks, so the bot's thinking is added on top of every turn
+it decides. `pomcp-rt` (`mango_pomdp/realtime.py`) is the same bot and the same search, arranged to think
+while the battle waits instead. During the wait before each turn it searches the decision it's about to
+face:
+
+- its action this turn, when it's free;
+- in the pause after a charged move, switch or stay, then its action after the pause;
+- during its own fast move, its action when the move ends. That position is predicted by playing the
+  opponent on fast moves from the belief's likeliest guess, and searched on a copy of the belief that has
+  seen those fast moves.
+
+Each decision's rounds are kept, keyed by everything on screen plus the counted energy, until the cap
+(`rollouts`). When it's asked, it answers from them if the screen matches, adding at most `react` seconds
+(100 ms). Shields and picks after a faint, which the battle stops for, get all their rounds. The README
+describes the method for anyone who wants to build it.
+
+`experiments.real_time` plays bot against bot with the arena's pacing and times every answer. It ran 16
+battles of `pomcp-rt` against the regular bot, both at 96 rollouts (8 pairs of PvPoke's top teams, seed
+11, sides swapped). The runs went four at a time on the M4, which made each decision two to four times
+slower than on an idle machine.
+
+| | `pomcp-rt` | The regular bot, thinking when asked |
+|---|---|---|
+| Actions searched before they were asked | 861 of 861 | none |
+| Actions with all 96 rounds | 662 (77%), 89 rounds on average | all |
+| Time to answer once asked, median per battle | 0.2 to 1.0 ms | 0.50 to 0.86 s |
+| Longest answer | 0.25 s | 3.0 s |
+| Shields and picks, longest | 0.48 s (then cut at half a second; now searched in full) | 0.86 s |
+
+The record was 8-8, too few battles to say anything about strength. With fewer than 96 rounds it plays on
+what it has, so on a slower computer it plays a little weaker rather than holding up the battle. In two
+live arena games against scripted presses, at 24 rollouts while the CPU was busy with other runs, the
+median gap between turns was 0.512 s with `pomcp-rt` and 0.591 s with the time-limited bot (90th
+percentile 0.591 s against 0.975 s). The turn is 0.5 s.
 
 ### On a website, with no server
 
@@ -1626,6 +1721,7 @@ It is online at https://jovenstriker.github.io/ManGo/ (GitHub Pages, from the `g
     mango_pomdp/belief.py      energy counting and the particle belief (plus the Oracle)
     mango_pomdp/planner.py     the rollout planner
     mango_pomdp/pomcp.py       the rollout planner with a search tree over your later decisions (POMCP)
+    mango_pomdp/realtime.py    pomcp-rt: the POMCP bot thinking while a real-time battle waits
     mango_pomdp/match.py       building players by name, playing one battle
     mango_pomdp/battle_turns.py  your recorded battles (local Battle Turns): rebuilt HP, opponent decisions in context
     mango_pomdp/opponent_model.py  how your opponents shield, throw, switch and pick, learned from Battle Turns
@@ -1647,7 +1743,8 @@ It is online at https://jovenstriker.github.io/ManGo/ (GitHub Pages, from the `g
                                split by where two bots' games first differ),
                                vs_pvpoke.py with pvpoke_bridge.js (the bot against PvPoke's Trainer Battle AI,
                                in PvPoke's engine), vs_pogo.py (Solaceonx/pokemon_go's three 3v3 bots, in its engine),
-                               vs_pogo_sim.py (yangxinruo/pogo_battle_sim's TeamPolicy, in its engine)
+                               vs_pogo_sim.py (yangxinruo/pogo_battle_sim's TeamPolicy, in its engine),
+                               real_time.py (bot against bot with the arena's real-time pacing)
     tests/                     simulator, solver, prior, belief and planner checks
 
 ## Simplifications and next steps

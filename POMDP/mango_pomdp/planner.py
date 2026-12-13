@@ -185,10 +185,12 @@ class _Holder:
     their fast moves landing first would knock it out, or when its energy is full; `careful`, also
     when they could switch out before the throw. (In your arena games you held 59 knockouts, 20 of
     them while the bot could have switched out; it never did.) Reads the battle it's in (the
-    counted energy, in a rollout)."""
+    counted energy, in a rollout). `slack`: how many more fast moves of its own the hold must
+    survive, still throwing first, beyond the one it makes now: for a throw that can go late (on
+    the phone, a fast tap already sent goes before the charged one)."""
 
-    def __init__(self, base, battle: Battle, side: int, careful: bool = False):
-        self.base, self.b, self.side, self.careful = base, battle, side, careful
+    def __init__(self, base, battle: Battle, side: int, careful: bool = False, slack: int = 0):
+        self.base, self.b, self.side, self.careful, self.slack = base, battle, side, careful, slack
 
     def holds(self, move: Move) -> bool:
         b, s, t = self.b, self.side, self.b.turn
@@ -198,7 +200,7 @@ class _Holder:
             return False
         if damage(move, me.species, foe.species, me.atk_stage, foe.def_stage) < foe.hp:
             return False   # not a knockout
-        ready = t + me.fast.turns   # when it's free to throw again, after one more fast move
+        ready = t + me.fast.turns * (1 + self.slack)   # when it's free to throw again, after one more fast move
         first = first_throw(b, 1 - s)
         if first is not None and (ready > first or (ready == first and not b.wins_cmp(s))):
             return False
@@ -220,15 +222,15 @@ class _Holder:
         return self.base.replace(view)
 
 
-def sure_hold(battles: list[Battle], side: int, careful: bool = False) -> bool:
+def sure_hold(battles: list[Battle], side: int, careful: bool = False, slack: int = 0) -> bool:
     """Whether to hold a knockout for extra farm (_Holder) in every one of these versions of the
     battle (the likely ones, from a belief): the cheapest affordable move that knocks them out is
-    held in each."""
+    held in each, `slack` fast moves to spare."""
     for b in battles:
         me, foe = b.sides[side].mon, b.sides[1 - side].mon
         ko = [c for c in me.charged if me.energy >= c.energy
               and damage(c, me.species, foe.species, me.atk_stage, foe.def_stage) >= foe.hp]
-        if not ko or not _Holder(None, b, side, careful).holds(min(ko, key=lambda c: c.energy)):
+        if not ko or not _Holder(None, b, side, careful, slack).holds(min(ko, key=lambda c: c.energy)):
             return False
     return bool(battles)
 
@@ -443,13 +445,17 @@ class Planner:
                  rollout_catch: bool = True, timing: bool = True, z_extra: float = 3.0, farm: bool = True,
                  endgame: bool = False, farm_rollouts: bool = True, hold: bool = True, mirror_eps: float = 0.0,
                  z_switch: float | None = None, time_limit: float | None = None, hp_bar: int | None = None,
-                 spread: float = 0.0):
+                 spread: float = 0.0, hold_slack: int = 0):
         """`styles` are the opponents the belief weighs; "mirror" is one who plays like this
         planner's own default policy. With `endgame`, a 1v1 (one Pokémon left each) is played by
         the exact solver instead (_Endgame). With `farm_rollouts`, both sides in its rollouts farm
         down when that's plainly right (_Farmer). With `hold`, both sides in its rollouts hold a
         knockout for extra farm when they can still throw first (_Holder, which counts CMP), and so
         does the planner itself whenever that's safe on every likely version of your side.
+        `hold_slack`: how many more fast moves of its own the planner's hold must survive, still
+        throwing first (_Holder's `slack`; its rollouts are as before). For the phone, where a
+        throw goes one fast move late now and then and a hold to the last safe turn then faints
+        with its knockout unthrown (2026-12-11, 184251: Vigoroth at 12 HP held Rock Slide on Altaria).
         `mirror_eps`: how often the "mirror" opponent in its rollouts chooses at random (_Noisy),
         so it isn't certain of your exact reply. `z_switch`: how many standard errors a switch (or
         a catch) must beat the default by, even at a key moment or in the pause (`z` by default);
@@ -463,7 +469,7 @@ class Planner:
         shows, and their attack and defense from within ±`spread` of what the data says (_blur). A hold
         for extra farm must be sure for the top of the step and the strongest draw."""
         self.mirror_eps = mirror_eps
-        self.farm_rollouts, self.hold = farm_rollouts, hold
+        self.farm_rollouts, self.hold, self.hold_slack = farm_rollouts, hold, hold_slack
         if switch_at not in SWITCH_AT:
             raise ValueError(f"switch_at must be one of {SWITCH_AT}")
         self.switch_at = switch_at
@@ -585,13 +591,29 @@ class Planner:
     def holds(self, view: View, careful: bool = True) -> bool:
         """Hold a knockout for extra farm now (_Holder): the throw is a sure knockout and they can't
         throw first or knock it out before it, whatever their moves turn out to be; `careful`, nor
-        switch out. Careful holds are played without rollouts: holding can't be worse."""
+        switch out. Careful holds are played without rollouts: holding can't be worse.
+
+        A view that leaves their fast move's timing open (the phone bridge's ScreenView: `phase_odds`,
+        [(turns until they're free, weight)], and the foe_timer it gives follows `busy`) must hold at
+        each of those timings, as it must whatever their moves, not at the likeliest alone
+        (2026-12-10, 151131: Ferrothorn's timing was 95/2/3)."""
         if not self.hold or view.foe_shields or view.foe_remaining <= 1 or not self.belief.particles:
             return False
         if not any(view.mon.energy >= c.energy for c in view.mon.charged):
             return False
         self.belief.see(view)
-        return sure_hold(self.likely_battles(view), view.side, careful)
+        slack = getattr(self, "hold_slack", 0)
+        phases = sorted({p for p, w in getattr(view, "phase_odds", ()) if w > 0}) if hasattr(view, "busy") else []
+        if not phases:
+            return sure_hold(self.likely_battles(view), view.side, careful, slack)
+        busy = view.busy
+        try:
+            for view.busy in phases:
+                if not sure_hold(self.likely_battles(view), view.side, careful, slack):
+                    return False
+            return True
+        finally:
+            view.busy = busy
 
     def _start_clock(self) -> None:
         """The search stops 5% short of the time limit, leaving the rest for the work after it."""

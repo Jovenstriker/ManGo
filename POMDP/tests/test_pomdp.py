@@ -624,6 +624,59 @@ class PlannerTests(unittest.TestCase):
         b.sides[1].mons[1].hp = 0
         self.assertFalse(holder.holds(move))               # their last Pokémon: no farm to bank
 
+    def test_a_hold_with_slack_survives_a_late_throw(self):
+        # The phone (2026-12-11, 184251): Vigoroth held Rock Slide, a sure knockout, down to the last
+        # Peck it could take, and fainted with it unthrown when the throw went a fast move late. With
+        # slack, a hold must survive one more fast move of ours; a hold that does is kept.
+        from mango_pomdp.planner import Planner, _Holder
+        b = Battle([[mon("medicham"), mon("azumarill")], [mon("registeel"), mon("swampert")]], seed=0, shields=0)
+        med, reg = b.sides[0].mon, b.sides[1].mon
+        med.energy, reg.hp, reg.energy = max(c.energy for c in med.charged), 1, 0
+        b.sides[1].switch_timer = 90
+        move = med.charged[0]
+        med.hp = next(hp for hp in range(1, med.max_hp) if _Holder(None, b, 0).holds(move))   # the least that holds
+        self.assertFalse(_Holder(None, b, 0, slack=1).holds(move))
+        med.hp = med.max_hp
+        self.assertTrue(_Holder(None, b, 0, slack=1).holds(move))
+        self.assertEqual(Planner(gd, prior, rollouts=2, seed=1).hold_slack, 0)   # as before unless asked
+
+    def test_a_hold_must_be_sure_at_every_timing_the_phone_gives(self):
+        # The phone isn't always sure where their fast move is (2026-12-10, 151131: Ferrothorn's
+        # timing 95/2/3): the hold must be sure at each timing it gives, not at the likeliest alone.
+        from mango_pomdp.battle import View
+        from mango_pomdp.planner import Planner
+
+        class TimedView(View):   # as the phone bridge's ScreenView
+            def __init__(self, state, side, phase_odds):
+                super().__init__(state, side)
+                self.busy, self.phase_odds = super().foe_timer[0], phase_odds
+
+            @property
+            def foe_timer(self):
+                return self.busy, self.busy - 1
+
+        b = Battle([[mon("medicham"), mon("registeel")], [mon("azumarill"), mon("swampert")]], seed=0, shields=0)
+        bot = Planner(gd, prior, rollouts=2, seed=1)
+        bot.start(0)
+        bot.observe(b.log)
+        med, azu = b.sides[0].mon, b.sides[1].mon
+        med.energy, azu.hp = max(c.energy for c in med.charged), 1
+        b.sides[1].switch_timer, bot.belief.counter.switch_ready = 90, 90
+        phases = range(azu.fast.turns)
+
+        def least(odds):   # the least HP of Medicham's that holds
+            for hp in range(1, med.max_hp + 1):
+                med.hp = hp
+                if bot.holds(TimedView(b, 0, odds)):
+                    return hp
+
+        alone = [least([(p, 1.0)]) for p in phases]
+        self.assertGreater(len(set(alone)), 1)   # the timing changes the hold here
+        self.assertEqual(least([(p, 1 / len(phases)) for p in phases]), max(alone))
+        view = TimedView(b, 0, [(p, 1.0) for p in phases])
+        bot.holds(view)
+        self.assertEqual(view.busy, super(TimedView, view).foe_timer[0])   # the view is left as it was
+
     def test_both_bots_hold_a_sure_knockout(self):
         from mango_pomdp.equilibrium import Equilibrium
         from mango_pomdp.planner import Planner

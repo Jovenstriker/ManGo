@@ -1013,8 +1013,84 @@ def mega_mon(sid, fast, *charged):
     return Mon.build(mega, sid, fast, charged)
 
 
+holiday = load("holiday_cup")
+
+
+def holiday_mon(sid, fast, *charged):
+    return Mon.build(holiday, sid, fast, charged)
+
+
 class FormTests(unittest.TestCase):
     """Form changes, checked against PvPoke's Battle.js."""
+
+    def test_aegislash_turns_to_blade_to_throw_and_back_to_shield_to_shield(self):
+        # Shield form's fast moves deal 1 damage and give 6 energy. Any charged move turns it to Blade
+        # form first, so the move hits with Blade's Attack, and its fast move is the real Psycho Cut.
+        # Shielding in Blade form turns it back to Shield form, and so does a switch.
+        aeg = holiday_mon("aegislash_shield", "AEGISLASH_CHARGE_PSYCHO_CUT", "SHADOW_BALL", "GYRO_BALL")
+        lax = holiday_mon("snorlax", "LICK", "BODY_SLAM", "SUPER_POWER")
+        lax.hp = 10_000
+        shield_stats = (aeg.species.atk, aeg.species.def_)
+        b = Battle([[aeg, holiday_mon("lopunny", "LOW_KICK", "TRIPLE_AXEL", "THUNDER_PUNCH")], [lax]], seed=0)
+        b.step([Scripted(), Scripted()])
+        b.step([Scripted(), Scripted()])
+        fast = next(e for e in b.log if e.kind == "fast" and e.side == 0)
+        self.assertEqual((fast.info["damage"], aeg.energy), (1, 6))
+        aeg.energy = 100
+        b.step([Scripted([CHARGED(0)]), Scripted()])
+        hit = next(e for e in reversed(b.log) if e.kind == "charged")
+        self.assertEqual(aeg.form, "blade")
+        self.assertAlmostEqual(aeg.species.atk, 172.933, places=2)   # PvPoke's Blade form at level 24
+        self.assertAlmostEqual(aeg.species.def_, 69.549, places=2)
+        self.assertEqual(hit.info["damage"], damage(holiday.moves["SHADOW_BALL"], aeg.species, lax.species))
+        self.assertEqual(aeg.fast.id, "PSYCHO_CUT")
+        b.step([Scripted([WAIT]), Scripted()])   # the pause after it: stays in
+        energy = aeg.energy
+        b.step([Scripted(), Scripted()])
+        b.step([Scripted(), Scripted()])
+        self.assertEqual(aeg.energy - energy, 9)
+        # What was seen is the move Shield form lists, and the other side sees the real one now.
+        self.assertEqual(b.seen[0]["aegislash_shield"]["fast"].id, "AEGISLASH_CHARGE_PSYCHO_CUT")
+        self.assertEqual(b.view(1).foe_in_form(holiday.moves["AEGISLASH_CHARGE_PSYCHO_CUT"]).id, "PSYCHO_CUT")
+        self.assertEqual(holiday.species["aegislash_shield"].base_id("PSYCHO_CUT"), "AEGISLASH_CHARGE_PSYCHO_CUT")
+        lax.energy = 100
+        b.step([Scripted(shields=True), Scripted([CHARGED(0)])])
+        self.assertEqual((aeg.form, aeg.fast.id), ("", "AEGISLASH_CHARGE_PSYCHO_CUT"))
+        self.assertEqual((aeg.species.atk, aeg.species.def_), shield_stats)
+        b.step([Scripted([WAIT]), Scripted()])
+        aeg.energy = 100
+        b.step([Scripted([CHARGED(1)]), Scripted()])
+        self.assertEqual(aeg.form, "blade")
+        b.step([Scripted([SWITCH(1)]), Scripted()])   # a free switch, in the pause
+        self.assertEqual((aeg.form, aeg.fast.id), ("", "AEGISLASH_CHARGE_PSYCHO_CUT"))
+        self.assertEqual((aeg.species.atk, aeg.species.def_), shield_stats)
+
+    def test_minior_drops_its_shell_under_half_hp_for_good(self):
+        # Meteor form (PvPoke: the same IVs at level 44 under the CP cap) until a hit leaves it under
+        # half HP, then Core form, through switches too. The hit that breaks the shell lands on Meteor.
+        core = holiday.species["minior_core"]
+        minior = holiday_mon("minior_core", "ROLLOUT", "ACROBATICS", "POWER_GEM")
+        self.assertEqual(minior.form, "meteor")
+        self.assertAlmostEqual(minior.species.atk, 98.046, places=2)
+        self.assertAlmostEqual(minior.species.def_, 168.542, places=2)
+        meteor = minior.species
+        lop = holiday_mon("lopunny", "LOW_KICK", "TRIPLE_AXEL", "THUNDER_PUNCH")
+        minior.hp = int(minior.max_hp * 0.55)
+        lop.energy = 100
+        b = Battle([[lop], [minior, holiday_mon("snorlax", "LICK", "BODY_SLAM", "SUPER_POWER")]], seed=0)
+        b.step([Scripted([CHARGED(1)]), Scripted()])
+        hit = next(e for e in reversed(b.log) if e.kind == "charged")
+        self.assertEqual(hit.info["damage"], damage(holiday.moves["THUNDER_PUNCH"], lop.species, meteor))
+        self.assertLess(minior.hp * 2, minior.max_hp)
+        self.assertEqual((minior.form, minior.species.atk, minior.species.def_), ("core", core.atk, core.def_))
+        b.step([Scripted(), Scripted([SWITCH(1)])])
+        self.assertEqual(minior.form, "core")   # no going back
+        # Built at under half HP, or given it before a battle is made from it: Core.
+        self.assertEqual(Mon(core, minior.fast, minior.charged, hp=40).form, "core")
+        m = holiday_mon("minior_core", "ROLLOUT", "ACROBATICS", "POWER_GEM")
+        m.hp = 40
+        Battle.from_sides([b.sides[0].clone(), type(b.sides[1])([m], 2)], 0, 0, [{}, {}])
+        self.assertEqual(m.form, "core")
 
     def test_disguise_blocks_the_first_charged_move_and_stays_busted(self):
         mimikyu = mega_mon("mimikyu", "SHADOW_CLAW", "SHADOW_SNEAK", "PLAY_ROUGH")

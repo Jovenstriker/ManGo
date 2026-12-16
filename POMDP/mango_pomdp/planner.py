@@ -580,7 +580,7 @@ class Planner:
                 m.hp = int(top) if worst else max(1, round(self.rng.uniform(m.hp - half, top)))
             if self.spread:
                 i, j = (4, 4) if worst else (self.rng.randrange(5), self.rng.randrange(5))
-                key = (m.species.id, i, j)
+                key = (m.species.id, m.form, i, j)   # a form (Aegislash, Minior) has stats of its own
                 sp = self._spreads.get(key)
                 if sp is None:
                     a, d = (1 + (i - 2) / 2 * self.spread), (1 + (j - 2) / 2 * self.spread)

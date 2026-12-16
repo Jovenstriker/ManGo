@@ -18,10 +18,14 @@ Species whose form changes mid-battle get an "ability" the simulator implements:
   disguise       Mimikyu: the first unshielded charged move it takes deals 1 damage
   gulp_missile   Cramorant: after Dive or Surf, the next unshielded charged move it takes fires back
   hunger_switch  Morpeko: toggles form after every charged move, which changes Aura Wheel's type
+  stance_change  Aegislash: Shield form turns to Blade form as it throws, back as it shields; its fast
+                 moves change with the form, and "formStats" has Blade form's attack and defense
+  shields_down   Minior: Meteor form ("formStats") until a hit leaves it under half HP, then Core
 """
 import argparse
 import csv
 import json
+import math
 import re
 from pathlib import Path
 
@@ -29,6 +33,28 @@ TOP_N = 200
 # Moves used in fewer than this share of a species' battles are left out of its prior.
 MIN_SHARE = 0.03
 SHADOW_ATK, SHADOW_DEF = 1.2, 0.83333331
+# PvPoke's CP multipliers (Pokemon.js), for levels 1 to 55 by half levels: a form's stats at its own level.
+CPM = [
+    0.093999997, 0.135137431, 0.166397870, 0.192650914, 0.215732470, 0.236572655,
+    0.255720049, 0.273530381, 0.290249884, 0.306057381, 0.321087599, 0.335445032,
+    0.349212676, 0.362457749, 0.375235587, 0.387592411, 0.399567276, 0.411193550,
+    0.422500014, 0.432926413, 0.443107545, 0.453059954, 0.462798387, 0.472336078,
+    0.481684953, 0.490855810, 0.499858439, 0.508701757, 0.517393947, 0.525942509,
+    0.534354329, 0.542635762, 0.550792694, 0.558830599, 0.566754520, 0.574569148,
+    0.582278907, 0.589887912, 0.597400010, 0.604823658, 0.612157285, 0.619404111,
+    0.626567125, 0.633649182, 0.640652955, 0.647580963, 0.654435635, 0.661219264,
+    0.667934000, 0.674581899, 0.681164920, 0.687684906, 0.694143653, 0.700542893,
+    0.706884205, 0.713169102, 0.719399095, 0.725575617, 0.731700003, 0.734741011,
+    0.737769485, 0.740785575, 0.743789434, 0.746781209, 0.749761045, 0.752729105,
+    0.755685508, 0.758630367, 0.761563838, 0.764486065, 0.767397165, 0.770297274,
+    0.773186505, 0.776064946, 0.778932750, 0.781790065, 0.784636974, 0.787473584,
+    0.790300012, 0.792803951, 0.795300007, 0.797803921, 0.800300002, 0.802803892,
+    0.805299997, 0.807803863, 0.810299993, 0.812803835, 0.815299988, 0.817803807,
+    0.820299983, 0.822803779, 0.825299978, 0.827803751, 0.830299973, 0.832803753,
+    0.835300028, 0.837803756, 0.840300024, 0.842803729, 0.845300019, 0.847803702,
+    0.850300014, 0.852803676, 0.855300009, 0.857803650, 0.860300004, 0.862803624,
+    0.865300000,
+]
 
 ap = argparse.ArgumentParser()
 ap.add_argument("gamemaster", type=Path)
@@ -144,7 +170,40 @@ def ability(p):
         alt = {mine[moves_by_id[m]["name"]]: m for m in other["chargedMoves"]
                if moves_by_id[m]["name"] in mine and mine[moves_by_id[m]["name"]] != m}
         return "hunger_switch", alt
+    if fc.get("trigger") == "activate_charged":
+        # Aegislash: the fast moves Blade form has under the same name (Shield form's deal 1 damage).
+        other = species_by_id[fc["alternativeFormId"]]
+        mine = {moves_by_id[m]["name"]: m for m in p["fastMoves"]}
+        alt = {mine[moves_by_id[m]["name"]]: m for m in other["fastMoves"]
+               if moves_by_id[m]["name"] in mine and mine[moves_by_id[m]["name"]] != m}
+        return "stance_change", alt
+    if fc.get("trigger") == "battle_start" and species_by_id[fc["alternativeFormId"]].get("formChange", {}).get(
+            "trigger") == "hp":
+        return "shields_down", {}
     return None, {}
+
+
+def form_stats(p, kind):
+    """The other form's attack and defense at CP 1500, as PvPoke's getFormStats gives them: the same
+    IVs at that form's own level (Aegislash's Blade: half the level plus one; Minior's Meteor: 47/25 of
+    it plus one, to the half level below), lowered until the form is at or under 1500 CP."""
+    if kind not in ("stance_change", "shields_down"):
+        return {}
+    level, a, d, h = p["defaultIVs"]["cp1500"]
+    other = species_by_id[p["formChange"]["alternativeFormId"]]
+    if kind == "stance_change":
+        name, level, step = "blade", math.ceil(level * 0.5) + 1, 1
+    else:
+        name, level, step = "meteor", math.floor((47 * level / 25 + 1) * 2) / 2, 0.5   # Minior by half levels
+    b = other["baseStats"]
+    level = min(level, 55)
+    while level >= 1:
+        c = CPM[round((level - 1) * 2)]
+        cp = math.floor((b["atk"] + a) * (b["def"] + d) ** 0.5 * (b["hp"] + h) ** 0.5 * c * c / 10)
+        if cp <= 1500:
+            return {name: [round((b["atk"] + a) * c, 3), round((b["def"] + d) * c, 3)]}
+        level -= step
+    return {}
 
 
 keep = [sid for sid, (rank, _) in ranked.items() if rank <= TOP_N]
@@ -185,6 +244,8 @@ for sid in keep:
         entry["ability"] = kind
     if alt:
         entry["formMoves"] = alt
+    if form_stats(p, kind):
+        entry["formStats"] = form_stats(p, kind)
     pokemon.append(entry)
 
 

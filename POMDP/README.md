@@ -307,6 +307,10 @@ battle = play(gd, [list(mine.spec), list(theirs.spec)], [bot, foe], seed=3)
 print({0: "the bot wins", 1: "the baiter wins", -1: "a tie"}[battle.winner])
 ```
 
+The other formats are `gamedata.use("great_league")` and `gamedata.use("holiday_cup")` (Holiday Cup: Great
+League Edition: Normal, Grass, Electric, Flying, Ice and Ghost types). PvPoke publishes no top teams for Holiday
+Cup, so `gd.teams` is empty there: give both sides teams of your own, and the bot `TeamPrior(gd)`.
+
 `make_player` takes:
 
 - **`rollouts`:** how hard it thinks (96; see Rollouts).

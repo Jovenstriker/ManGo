@@ -117,8 +117,16 @@ class Species:
     charged_usage: tuple[tuple[str, int], ...]
     moveset: tuple[str, ...]                    # PvPoke's recommended [fast, charged, charged]
     counters: tuple[str, ...] = field(default=())
-    ability: str = ""                           # a form change: disguise, gulp_missile, hunger_switch
+    ability: str = ""     # a form change: disguise, gulp_missile, hunger_switch, stance_change, shields_down
     form_moves: tuple[tuple[str, str], ...] = ()   # (move, the other form's version of it)
+    # (form, attack ×, defense ×): another form's stats as multiples of these (Aegislash's Blade,
+    # Minior's Meteor); HP stays.
+    form_scale: tuple[tuple[str, float, float], ...] = ()
+
+    def base_id(self, move_id: str) -> str:
+        """A move as the default form knows it (Aegislash's Blade-form Psycho Cut is Shield form's
+        Aegislash Charge Psycho Cut), for telling what a Pokémon runs from what it was seen using."""
+        return next((a for a, b in self.form_moves if b == move_id), move_id)
 
     @property
     def cmp_atk(self) -> float:
@@ -143,7 +151,8 @@ class GameData:
             self.species[p["id"]] = Species(
                 p["id"], p["name"], p["dex"], p["rank"], tuple(p["types"]), p["atk"], p["def"], p["hp"],
                 tuple(p["fast"].items()), tuple(p["charged"].items()), tuple(p["moveset"]), tuple(p["counters"]),
-                p.get("ability", ""), tuple(p.get("formMoves", {}).items()))
+                p.get("ability", ""), tuple(p.get("formMoves", {}).items()),
+                tuple((f, a / p["atk"], d / p["def"]) for f, (a, d) in p.get("formStats", {}).items()))
         self.ranked = sorted(self.species.values(), key=lambda s: s.rank)
         # A format's teams, when its file has them, lead first: PvPoke's top teams (in the export's
         # order, so index k is CSV row k + 1), then your own teams and the teams you faced.

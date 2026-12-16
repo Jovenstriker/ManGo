@@ -134,7 +134,8 @@ class Belief:
             else:
                 self._repair_species(e.species)
         elif e.kind == "fast":
-            self.revealed[e.species]["fast"] = e.move.id
+            sp = self.gd.species.get(e.species)   # Aegislash's Blade-form fast move is its Shield form's
+            self.revealed[e.species]["fast"] = sp.base_id(e.move.id) if sp else e.move.id
             self._repair_moves(e.species)
             # Fast moving now was a choice, if they had the energy to throw. Holding a sure
             # knockout for extra farm is what anyone playing well does, so it says nothing.

@@ -41,6 +41,14 @@ Form changes, as PvPoke implements them (Battle.js), for species whose data has 
                  defense (Arrokuda) or −2 attack (Pikachu). A switch drops the catch.
   hunger_switch  Morpeko: every charged move toggles Full Belly / Hangry, and Aura Wheel is
                  Electric or Dark to match. A switch resets it to Full Belly.
+  stance_change  Aegislash: Shield form (low Attack, high Defense) turns to Blade form (the reverse)
+                 as it throws any charged move, so the move hits with Blade's Attack, and back to
+                 Shield form when it shields. Shield form's fast moves deal 1 damage and give 6
+                 energy (PvPoke's AEGISLASH_CHARGE_ moves); Blade form uses the real Psycho Cut or
+                 Air Slash. A switch resets it to Shield form.
+  shields_down   Minior: Meteor form (low Attack, high Defense) at the start, Core form for good once
+                 a hit leaves it under half HP; a switch doesn't undo it. (PvPoke's 5 s animation for
+                 the change isn't modeled.)
 
 The battle clock (4 minutes) stops during charged moves. At time-out the side with more Pokémon
 left wins, then the one with more HP left.
@@ -51,6 +59,7 @@ Energy is never in a view; `belief.EnergyCounter` counts it the way ManGo does.
 """
 from __future__ import annotations
 
+import dataclasses
 import math
 import random
 from dataclasses import dataclass, field
@@ -75,6 +84,11 @@ GULP_POWER = 0.15
 GULP_MISSILE = {"gulping": (0, -1), "gorging": (-2, 0)}
 
 
+def _form_scale(sp: Species, form: str) -> tuple[float, float]:
+    """A form's (attack ×, defense ×) on the species' listed stats."""
+    return next(((a, d) for f, a, d in sp.form_scale if f == form), (1.0, 1.0))
+
+
 def CHARGED(i: int) -> tuple[str, int]:
     return ("charged", i)
 
@@ -96,12 +110,15 @@ class Mon:
         self.energy = energy
         self.atk_stage = 0
         self.def_stage = 0
-        # Public, like HP: "disguised"/"busted" (Mimikyu), "gulping"/"gorging" (Cramorant), "hangry" (Morpeko).
+        # Public, like HP: "disguised"/"busted" (Mimikyu), "gulping"/"gorging" (Cramorant), "hangry" (Morpeko),
+        # "blade" (Aegislash), "meteor"/"core" (Minior).
         self.form = "disguised" if species.ability == "disguise" else ""
         self.native = (0, 0)     # stat stages the form keeps through switches
         self.alt = alt or {}     # move id -> the other form's version of it
         self.thrown = 0          # charged moves this Pokémon has thrown, and taken (shielded or not)
         self.taken = 0
+        if species.ability == "shields_down":
+            self.set_form("")
 
     @classmethod
     def build(cls, gd: GameData, species_id: str, fast: str, charged: tuple[str, ...]) -> Mon:
@@ -117,20 +134,36 @@ class Mon:
         return self.species.hp
 
     def set_form(self, form: str) -> None:
-        if self.species.ability == "hunger_switch" and (form == "hangry") != (self.form == "hangry"):
+        sp = self.species
+        if sp.ability == "shields_down" and form == "":   # Minior's form follows its HP
+            form = "meteor" if self.hp * 2 >= self.max_hp else "core"
+        if sp.ability == "hunger_switch" and (form == "hangry") != (self.form == "hangry"):
             self.charged = tuple(self.alt.get(m.id, m) for m in self.charged)
-        if self.species.ability == "disguise" and form == "busted" and self.form != "busted":
+        if sp.ability == "stance_change" and (form == "blade") != (self.form == "blade"):
+            self.fast = self.alt.get(self.fast.id, self.fast)
+        if sp.ability == "disguise" and form == "busted" and self.form != "busted":
             self.native = (0, -1)
             self.def_stage = _clamp(self.def_stage - 1)
+        if sp.form_scale:
+            a0, d0 = _form_scale(sp, self.form)
+            a1, d1 = _form_scale(sp, form)
+            if (a0, d0) != (a1, d1):
+                self.species = dataclasses.replace(sp, atk=sp.atk / a0 * a1, def_=sp.def_ / d0 * d1)
         self.form = form
 
+    def after_hit(self) -> None:
+        """Damage taken: Minior under half HP drops its shell for good (Shields Down)."""
+        if self.form == "meteor" and 0 < self.hp * 2 < self.max_hp:
+            self.set_form("core")
+
     def base_move(self, move: Move) -> Move:
-        """The move as its default form knows it (Morpeko's Aura Wheel is listed as Electric)."""
-        return self.alt.get(move.id, move) if self.form == "hangry" else move
+        """The move as its default form knows it (Morpeko's Aura Wheel is listed as Electric,
+        Aegislash's Blade-form Psycho Cut as Shield form's)."""
+        return self.alt.get(move.id, move) if self.form in ("hangry", "blade") else move
 
     def leave(self) -> None:
-        """Going to the bench: buffs reset to the form's own, and Cramorant and Morpeko revert."""
-        if self.species.ability in ("gulp_missile", "hunger_switch"):
+        """Going to the bench: buffs reset to the form's own, and Cramorant, Morpeko and Aegislash revert."""
+        if self.species.ability in ("gulp_missile", "hunger_switch", "stance_change"):
             self.set_form("")
         self.atk_stage, self.def_stage = self.native
 
@@ -247,6 +280,9 @@ class Battle:
         follow from their timers, benches and who just came in)."""
         b = Battle.__new__(Battle)
         b.sides = sides
+        for side in sides:   # a Minior given HP under half after it was made has lost its shell
+            for m in side.mons:
+                m.after_hit()
         b.turn, b.clock, b.done, b.winner = turn, clock, False, None
         b.last_charged = last_charged
         b.tie = None
@@ -370,6 +406,8 @@ class Battle:
         # Fast moves still going (started this turn, or registering this turn, too) land right
         # after this charged move, unless it knocks their user out.
         floating = [x for x in (0, 1) if self.sides[x].fast_due >= t]
+        if mon.species.ability == "stance_change" and mon.form != "blade":
+            mon.set_form("blade")   # before the hit, which lands with Blade form's Attack
         # The hardest hit it could have thrown with the energy it had: what a defender weighs, not
         # knowing which move is coming (anyone counting energy knows that much).
         worst = max(damage(c, mon.species, target.species, mon.atk_stage, target.def_stage)
@@ -385,10 +423,13 @@ class Battle:
             shield = False
         if shield:
             foe.shields -= 1
+            if target.species.ability == "stance_change" and target.form == "blade":
+                target.set_form("")
         target_form = target.form
         disguise = not shield and target_form == "disguised"
         dealt = 1 if shield or disguise else full
         target.hp = max(0, target.hp - dealt)
+        target.after_hit()
         if move.buff_chance and self.rng.random() < move.buff_chance:
             mon.atk_stage = _clamp(mon.atk_stage + move.buff_self[0])
             mon.def_stage = _clamp(mon.def_stage + move.buff_self[1])
@@ -493,8 +534,9 @@ class Battle:
             return
         dmg = damage(mon.fast, mon.species, target.species, mon.atk_stage, target.def_stage)
         target.hp = max(0, target.hp - dmg)
+        target.after_hit()
         mon.energy = min(MAX_ENERGY, mon.energy + mon.fast.energy_gain)
-        self.seen[s][mon.species.id]["fast"] = mon.fast
+        self.seen[s][mon.species.id]["fast"] = mon.base_move(mon.fast)
         self._event(s, "fast", mon.species.id, mon.fast, {
             "damage": dmg, "target": target.species.id, "target_hp": target.hp + dmg,
             "target_shields": foe.shields, "started": started})
@@ -507,6 +549,7 @@ class Battle:
         dmg = math.floor(GULP_POWER * target.max_hp) + 1
         hp_before = target.hp
         target.hp = max(0, target.hp - dmg)
+        target.after_hit()
         target.atk_stage = _clamp(target.atk_stage + atk)
         target.def_stage = _clamp(target.def_stage + df)
         mon.set_form("")
@@ -641,10 +684,11 @@ class View:
         return self._b.seen[1 - self.side]
 
     def foe_in_form(self, move: Move) -> Move:
-        """`move` (as listed, the way you saw it) as the Pokémon they have in would throw it now:
-        Morpeko's Aura Wheel is Dark while it's Hangry. The form shows on screen."""
+        """`move` (as listed, the way you saw it) as the Pokémon they have in would use it now:
+        Morpeko's Aura Wheel is Dark while it's Hangry, and Aegislash's fast move is the real one
+        in Blade form. The form shows on screen."""
         mon = self._b.sides[1 - self.side].mon
-        return mon.alt.get(move.id, move) if mon.form == "hangry" else move
+        return mon.alt.get(move.id, move) if mon.form in ("hangry", "blade") else move
 
     def foe_form_of(self, species_id: str) -> str:
         """An opponent Pokémon's form, which the screen shows like its HP."""
